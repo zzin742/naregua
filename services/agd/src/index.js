@@ -138,6 +138,9 @@ app.use((erro, _req, res, _next) => {
       nao_e_seu: 403,
       nao_encontrado: 404,
       horario_ocupado: 409,
+      // 503: congestionamento, não recusa de negócio. O cliente deve tentar
+      // de novo, e o horário pode muito bem estar livre.
+      servico_ocupado: 503,
     };
     const status = porCodigo[erro.codigo] ?? 422;
     return res.status(status).json({ codigo: erro.codigo, mensagem: erro.message });

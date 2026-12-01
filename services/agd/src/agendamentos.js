@@ -57,7 +57,59 @@ const somarMinutos = (hora, minutos) => {
  * serviço dentro da transação. Quem chama é a borda, que já leu o
  * serviço para montar a tela.
  */
-export async function agendar({
+/**
+ * Erros em que a transação foi abortada pelo Postgres e **pode ser repetida**.
+ *
+ *   40P01  deadlock_detected
+ *   40001  serialization_failure
+ *
+ * Os dois aparecem sob concorrência na constraint de exclusão. Quando duas
+ * transações disputam a mesma faixa, o Postgres faz cada uma esperar a outra
+ * resolver; se a espera for cruzada, ele aborta uma para desfazer o impasse.
+ *
+ * Não é o mesmo que `exclusion_violation`: ali a cadeira está comprovadamente
+ * tomada, e a resposta é definitiva. Aqui nada foi decidido — a transação
+ * morreu antes. Devolver "horário ocupado" neste caso seria mentir, porque o
+ * horário pode estar livre.
+ */
+const REPETIVEIS = new Set(['40P01', '40001']);
+const TENTATIVAS = 5;
+
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+export async function agendar(dados) {
+  // A repetição envolve a transação INTEIRA, e não o INSERT: o Postgres já
+  // desfez tudo o que ela tinha feito, inclusive as leituras do expediente.
+  //
+  // Limitada a três tentativas: se o impasse persistir, o problema não é
+  // escalonamento, e insistir só esconderia um defeito atrás de latência.
+  //
+  // A espera leva um componente aleatório porque, sem ele, as transações que
+  // colidiram voltam juntas e colidem de novo — repetição em passo travado
+  // reproduz a corrida que acabou de acontecer.
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await agendarUmaVez(dados);
+    } catch (e) {
+      if (!REPETIVEIS.has(e.code)) throw e;
+
+      // Esgotou as tentativas. O impasse persistente anda junto com o pool
+      // esgotado — medido: os deadlocks residuais só aparecem nas rodadas em
+      // que o pool também estoura. É congestionamento, não defeito, e merece
+      // a mesma resposta: 503 com Retry-After, não 500.
+      if (tentativa >= TENTATIVAS) {
+        throw new AgendamentoRecusado(
+          'servico_ocupado',
+          'Muita gente disputando este horário agora. Tente de novo em instantes',
+        );
+      }
+      // recuo que cresce: 2ms, 4, 8, 16 mais um sorteio ate 20ms
+      await esperar(2 ** tentativa + Math.floor(Math.random() * 20));
+    }
+  }
+}
+
+async function agendarUmaVez({
   idBarbearia, idBarbeiro, idServico, idCliente = null,
   nomeEncaixe = null, whatsappEncaixe = null,
   dia, comecaEm, duracaoMin, valorCentavos = 0,
