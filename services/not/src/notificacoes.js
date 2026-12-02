@@ -25,7 +25,7 @@
  * some da fila. O cliente não recebe duas vezes.
  */
 
-import { pool, emTransacao } from './db.js';
+import { pool } from './db.js';
 import { enviarEmail } from './adaptadorEmail.js';
 import { idEventoDerivado } from './idEvento.js';
 
