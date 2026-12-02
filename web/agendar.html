@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Na Régua — agendar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/estilo.css">
+</head>
+<body>
+  <main class="pagina">
+    <header class="topo">
+      <h1>Na <span>Régua</span></h1>
+      <p>Agendamento — o núcleo do MVP</p>
+    </header>
+
+    <div id="aviso-catalogo" hidden class="aviso"></div>
+    <div id="aviso-servicos" hidden class="aviso"></div>
+
+    <section class="passo" id="passo-conta" data-pronto="nao">
+      <h2><b>1</b> Entrar</h2>
+      <div id="conta-fora">
+        <div class="linha">
+          <div>
+            <label for="email">E-mail</label>
+            <input id="email" type="email" autocomplete="username" placeholder="cliente@naregua.local">
+          </div>
+          <div>
+            <label for="senha">Senha</label>
+            <input id="senha" type="password" autocomplete="current-password" placeholder="••••••••">
+          </div>
+          <div style="flex:0 0 auto;align-self:end;display:flex;gap:8px">
+            <button id="btn-entrar">Entrar</button>
+            <button id="btn-criar" class="secundario">Criar conta</button>
+          </div>
+        </div>
+        <p id="resposta-conta"></p>
+      </div>
+      <div id="conta-dentro" hidden>
+        <ul class="lista">
+          <li>
+            <span id="quem"></span>
+            <button id="btn-sair" class="secundario">Sair</button>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="passo" id="passo-escolha" aria-disabled="true" data-pronto="nao">
+      <h2><b>2</b> Escolher serviço, barbeiro e dia</h2>
+      <div class="linha">
+        <div>
+          <label for="servico">Serviço</label>
+          <select id="servico"></select>
+        </div>
+        <div>
+          <label for="barbeiro">Barbeiro</label>
+          <select id="barbeiro"></select>
+        </div>
+        <div>
+          <label for="dia">Dia</label>
+          <input id="dia" type="date">
+        </div>
+        <div style="flex:0 0 auto;align-self:end">
+          <button id="btn-livres">Ver horários</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="passo" id="passo-horarios" aria-disabled="true" data-pronto="nao">
+      <h2><b>3</b> Escolher o horário</h2>
+      <div class="horarios" id="horarios"></div>
+      <p class="vazio" id="horarios-vazio">Veja os horários no passo 2.</p>
+    </section>
+
+    <section class="passo" id="passo-confirmar" aria-disabled="true" data-pronto="nao">
+      <h2><b>4</b> Confirmar</h2>
+      <p id="resumo" class="vazio">Nenhum horário escolhido.</p>
+      <button id="btn-agendar" disabled>Agendar</button>
+      <p id="resposta-agendar"></p>
+    </section>
+
+    <section class="passo" id="passo-meus">
+      <h2><b>5</b> Meus agendamentos</h2>
+      <ul class="lista" id="meus"></ul>
+      <p class="vazio" id="meus-vazio">Entre na sua conta para ver.</p>
+    </section>
+
+    <section class="passo disputa" id="passo-disputa" aria-disabled="true">
+      <h2><b>6</b> A prova do MVP: a cadeira só aceita um</h2>
+      <p>
+        Dispara vários pedidos de agendamento <strong>ao mesmo tempo</strong>,
+        todos para o mesmo barbeiro e o mesmo horário escolhidos acima.
+        Exatamente um pode ser aceito — e quem garante isso é uma constraint do
+        Postgres, não o código da aplicação.
+      </p>
+      <div class="linha" style="margin-top:14px">
+        <div style="flex:0 0 120px">
+          <label for="pedidos">Pedidos</label>
+          <input id="pedidos" type="number" min="2" max="40" value="10">
+        </div>
+        <div style="flex:0 0 auto;align-self:end">
+          <button id="btn-disputa" disabled>Disputar o mesmo horário</button>
+        </div>
+      </div>
+      <div class="placar" id="placar" hidden>
+        <div><strong id="placar-aceitos">0</strong><span>aceitos</span></div>
+        <div><strong id="placar-recusados">0</strong><span>recusados</span></div>
+        <div><strong id="placar-erros">0</strong><span>erros crus</span></div>
+        <div><strong id="placar-ms">0</strong><span>ms</span></div>
+      </div>
+      <pre id="disputa-detalhe" hidden></pre>
+    </section>
+
+    <footer class="rodape">
+      Projeto Experimental · UniFAAT · José Henrique Teixeira Luiz (3225002),
+      Daniel de Oliveira Tavares Júnior (6325032), Leandro Duarte (6325072)
+    </footer>
+  </main>
+
+  <script type="module" src="/src/agendar.js"></script>
+</body>
+</html>

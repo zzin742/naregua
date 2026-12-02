@@ -1,4 +1,8 @@
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * As chamadas de API saem com prefixo (`/agd/...`, `/auth/...`) e o Vite
@@ -24,6 +28,17 @@ const porta = {
 };
 
 export default defineConfig({
+  build: {
+    // Duas páginas: a da barbearia (avaliações) e a do agendamento. Sem
+    // declarar as entradas, o `vite build` publica só a index e a outra
+    // desaparece do pacote -- some sem erro, que é o pior modo de falhar.
+    rollupOptions: {
+      input: {
+        index: resolve(__dirname, 'index.html'),
+        agendar: resolve(__dirname, 'agendar.html'),
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: Object.fromEntries(
