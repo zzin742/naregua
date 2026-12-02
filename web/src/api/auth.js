@@ -12,7 +12,7 @@
 const CHAVE = 'naregua.sessao';
 
 async function pedir(caminho, { metodo = 'GET', corpo, token } = {}) {
-  const r = await fetch(`/auth${caminho}`, {
+  const r = await fetch(`/api/auth${caminho}`, {
     method: metodo,
     headers: {
       'Content-Type': 'application/json',

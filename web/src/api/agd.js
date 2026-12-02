@@ -25,7 +25,7 @@ export function motivoLegivel(erro) {
 }
 
 async function pedir(caminho, { metodo = 'GET', corpo, token } = {}) {
-  const r = await fetch(`/agd${caminho}`, {
+  const r = await fetch(`/api/agd${caminho}`, {
     method: metodo,
     headers: {
       'Content-Type': 'application/json',

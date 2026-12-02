@@ -93,7 +93,7 @@ async function carregarCatalogo() {
 
   // o CAT é a fonte de verdade quando existe
   try {
-    const r = await fetch(`/cat/barbearias/${semeado.barbearia.id}/servicos`);
+    const r = await fetch(`/api/cat/barbearias/${semeado.barbearia.id}/servicos`);
     if (r.ok) {
       const doCat = await r.json();
       if (Array.isArray(doCat) && doCat.length > 0) {
