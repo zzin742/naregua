@@ -9,6 +9,7 @@ import { test, before, beforeEach, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { pool } from '../src/db.js';
+import { idEventoDerivado } from '../src/idEvento.js';
 import {
   notificar,
   tratarAgendamentoCriado,
@@ -29,10 +30,30 @@ beforeEach(async () => {
 
 after(async () => { await pool.end(); });
 
+describe('idEventoDerivado', () => {
+  test('é determinístico: o mesmo par produz o mesmo UUID', () => {
+    const a = idEventoDerivado(ID_EVENTO, 'cli');
+    const b = idEventoDerivado(ID_EVENTO, 'cli');
+    assert.equal(a, b);
+  });
+
+  test('sufixos distintos produzem UUIDs distintos', () => {
+    const cli = idEventoDerivado(ID_EVENTO, 'cli');
+    const bar = idEventoDerivado(ID_EVENTO, 'bar');
+    assert.notEqual(cli, bar);
+  });
+
+  test('o resultado é um UUID válido', () => {
+    const uuid = idEventoDerivado(ID_EVENTO, 'cli');
+    assert.match(uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  });
+});
+
 describe('idempotência — o caso mais importante', () => {
   test('(a) mesmo evento entregue duas vezes: só uma notificação gravada', async () => {
     const payload = {
       idEvento: ID_EVENTO,
+      sufixo: 'cli',
       tipo: 'agendamento_criado_cliente',
       destinatario: ID_CLIENTE,
       referencia: `agendamento:${ID_AGENDAMENTO}`,
@@ -46,17 +67,18 @@ describe('idempotência — o caso mais importante', () => {
     assert.equal(primeira.jaEnviada, false, 'primeira deveria ser enviada');
     assert.equal(segunda.jaEnviada, true, 'segunda deveria ser ignorada');
 
+    const derivado = idEventoDerivado(ID_EVENTO, 'cli');
     const { rows } = await pool.query(
       'SELECT count(*)::int AS n FROM notificacao WHERE id_evento = $1',
-      [ID_EVENTO],
+      [derivado],
     );
     assert.equal(rows[0].n, 1, 'deve haver exatamente uma notificação gravada');
   });
 
   test('(b) mesmo evento em paralelo: ainda uma notificação só', async () => {
-    // Simula a entrega simultânea do mesmo evento por dois workers.
     const payload = {
-      idEvento: `${ID_EVENTO}_par`,
+      idEvento: `${ID_EVENTO}e`,
+      sufixo: 'cli',
       tipo: 'agendamento_criado_cliente',
       destinatario: ID_CLIENTE,
       referencia: `agendamento:${ID_AGENDAMENTO}`,
@@ -69,21 +91,20 @@ describe('idempotência — o caso mais importante', () => {
       notificar(payload),
     ]);
 
-    // Pelo menos um deve ter sido enviado (não jaEnviada) e nenhum deve
-    // ter lançado erro real.
     const erros = resultados.filter((r) => r.status === 'rejected');
     assert.equal(erros.length, 0, `erros inesperados: ${erros.map((e) => e.reason?.message)}`);
 
+    const derivado = idEventoDerivado(`${ID_EVENTO}e`, 'cli');
     const { rows } = await pool.query(
       'SELECT count(*)::int AS n FROM notificacao WHERE id_evento = $1',
-      [`${ID_EVENTO}_par`],
+      [derivado],
     );
     assert.equal(rows[0].n, 1, 'deve haver exatamente uma notificação');
   });
 });
 
 describe('agendamento_criado', () => {
-  test('notifica cliente e barbearia com id_evento distintos', async () => {
+  test('notifica cliente e barbearia com ids derivados distintos', async () => {
     await tratarAgendamentoCriado({
       idEvento: ID_EVENTO,
       corpo: {
@@ -99,7 +120,7 @@ describe('agendamento_criado', () => {
       `SELECT tipo FROM notificacao
        WHERE id_evento IN ($1, $2)
        ORDER BY tipo`,
-      [`${ID_EVENTO}_cli`, `${ID_EVENTO}_bar`],
+      [idEventoDerivado(ID_EVENTO, 'cli'), idEventoDerivado(ID_EVENTO, 'bar')],
     );
 
     assert.equal(rows.length, 2);
@@ -109,7 +130,7 @@ describe('agendamento_criado', () => {
 
   test('repetir o evento não duplica as notificações', async () => {
     const args = {
-      idEvento: `${ID_EVENTO}_dup`,
+      idEvento: ID_EVENTO,
       corpo: {
         id_agendamento: ID_AGENDAMENTO,
         id_cliente: ID_CLIENTE,
@@ -132,7 +153,7 @@ describe('agendamento_criado', () => {
 describe('agendamento_cancelado', () => {
   test('quando o cliente cancela, avisa a barbearia', async () => {
     await tratarAgendamentoCancelado({
-      idEvento: `${ID_EVENTO}_canc`,
+      idEvento: ID_EVENTO,
       corpo: {
         id_agendamento: ID_AGENDAMENTO,
         id_cliente: ID_CLIENTE,
@@ -143,7 +164,7 @@ describe('agendamento_cancelado', () => {
 
     const { rows } = await pool.query(
       `SELECT tipo FROM notificacao WHERE id_evento = $1`,
-      [`${ID_EVENTO}_canc_bar`],
+      [idEventoDerivado(ID_EVENTO, 'bar')],
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].tipo, 'agendamento_cancelado_barbearia');
@@ -151,7 +172,7 @@ describe('agendamento_cancelado', () => {
 
   test('quando a barbearia cancela, avisa o cliente', async () => {
     await tratarAgendamentoCancelado({
-      idEvento: `${ID_EVENTO}_canc2`,
+      idEvento: ID_EVENTO,
       corpo: {
         id_agendamento: ID_AGENDAMENTO,
         id_cliente: ID_CLIENTE,
@@ -162,7 +183,7 @@ describe('agendamento_cancelado', () => {
 
     const { rows } = await pool.query(
       `SELECT tipo FROM notificacao WHERE id_evento = $1`,
-      [`${ID_EVENTO}_canc2_cli`],
+      [idEventoDerivado(ID_EVENTO, 'cli')],
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].tipo, 'agendamento_cancelado_cliente');
@@ -172,7 +193,7 @@ describe('agendamento_cancelado', () => {
 describe('atendimento_concluido', () => {
   test('convida o cliente a avaliar', async () => {
     await tratarAtendimentoConcluido({
-      idEvento: `${ID_EVENTO}_conc`,
+      idEvento: ID_EVENTO,
       corpo: {
         id_agendamento: ID_AGENDAMENTO,
         id_cliente: ID_CLIENTE,
@@ -181,7 +202,7 @@ describe('atendimento_concluido', () => {
 
     const { rows } = await pool.query(
       `SELECT tipo FROM notificacao WHERE id_evento = $1`,
-      [`${ID_EVENTO}_conc_ava`],
+      [idEventoDerivado(ID_EVENTO, 'ava')],
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].tipo, 'convite_avaliacao');

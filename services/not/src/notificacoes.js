@@ -27,14 +27,18 @@
 
 import { pool, emTransacao } from './db.js';
 import { enviarEmail } from './adaptadorEmail.js';
+import { idEventoDerivado } from './idEvento.js';
 
 /**
- * Registra e envia uma notificação.
+ * Notifica um destinatário a partir de um evento.
  *
- * Retorna `{ jaEnviada: true }` se o evento já foi processado antes.
- * Lança em caso de erro real (banco fora, adaptador quebrado).
+ * `sufixo` distingue os destinatários do mesmo evento (cliente, 
+ * barbearia, convite) — vira UUID derivado determinístico, então o
+ * mesmo evento reentregado bate na mesma chave e não envia duas vezes.
  */
-export async function notificar({ idEvento, tipo, destinatario, referencia, assunto, corpo }) {
+export async function notificar({ idEvento, sufixo, tipo, destinatario, referencia, assunto, corpo }) {
+  const idEventoNotificacao = idEventoDerivado(idEvento, sufixo);
+
   // Tenta gravar com estado pendente. Se a constraint unique_violation
   // disparar, o evento já foi tratado — retorna sem fazer nada.
   let idNotificacao;
@@ -43,14 +47,14 @@ export async function notificar({ idEvento, tipo, destinatario, referencia, assu
       `INSERT INTO notificacao (tipo, destinatario, referencia, id_evento, estado)
        VALUES ($1, $2, $3, $4, 'pendente')
        RETURNING id`,
-      [tipo, destinatario, referencia, idEvento],
+      [tipo, destinatario, referencia, idEventoNotificacao],
     );
     idNotificacao = row.id;
   } catch (e) {
-    // 23505 = unique_violation: o id_evento já existe, já foi enviado.
+    // 23505 = unique_violation: o id_evento derivado já existe, já foi enviado.
     // Tratar como sucesso: a mensagem pode sair da fila sem repetir o envio.
     if (e.code === '23505') {
-      console.log(`[not] já notificado para o evento ${idEvento} — ignorando`);
+      console.log(`[not] já notificado para o evento ${idEvento} (${sufixo}) — ignorando`);
       return { jaEnviada: true };
     }
     throw e;
@@ -84,7 +88,8 @@ export async function tratarAgendamentoCriado({ idEvento, corpo }) {
 
   // Confirmação para o cliente.
   await notificar({
-    idEvento: `${idEvento}_cli`,
+    idEvento,
+    sufixo: 'cli',
     tipo: 'agendamento_criado_cliente',
     destinatario: id_cliente ?? 'cliente-desconhecido',
     referencia,
@@ -94,7 +99,8 @@ export async function tratarAgendamentoCriado({ idEvento, corpo }) {
 
   // Aviso para a barbearia.
   await notificar({
-    idEvento: `${idEvento}_bar`,
+    idEvento,
+    sufixo: 'bar',
     tipo: 'agendamento_criado_barbearia',
     destinatario: id_barbearia,
     referencia,
@@ -115,7 +121,8 @@ export async function tratarAgendamentoCancelado({ idEvento, corpo }) {
 
   if (por === 'cliente') {
     await notificar({
-      idEvento: `${idEvento}_bar`,
+      idEvento,
+      sufixo: 'bar',
       tipo: 'agendamento_cancelado_barbearia',
       destinatario: id_barbearia,
       referencia,
@@ -127,7 +134,8 @@ export async function tratarAgendamentoCancelado({ idEvento, corpo }) {
 
   // A barbearia cancelou — avisa o cliente.
   await notificar({
-    idEvento: `${idEvento}_cli`,
+    idEvento,
+    sufixo: 'cli',
     tipo: 'agendamento_cancelado_cliente',
     destinatario: id_cliente ?? 'cliente-desconhecido',
     referencia,
@@ -145,7 +153,8 @@ export async function tratarAtendimentoConcluido({ idEvento, corpo }) {
   const { id_agendamento, id_cliente } = corpo;
 
   await notificar({
-    idEvento: `${idEvento}_ava`,
+    idEvento,
+    sufixo: 'ava',
     tipo: 'convite_avaliacao',
     destinatario: id_cliente ?? 'cliente-desconhecido',
     referencia: `agendamento:${id_agendamento}`,
