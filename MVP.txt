@@ -1,0 +1,443 @@
+================================================================================
+NA RÉGUA — O MVP, PASSO A PASSO
+Projeto Experimental · Análise e Desenvolvimento de Sistemas · UniFAAT
+================================================================================
+
+Grupo:  José Henrique Teixeira Luiz    RA 3225002
+        Daniel de Oliveira Tavares Júnior  RA 6325032
+        Leandro Duarte                 RA 6325072
+
+Repositório:  https://github.com/zzin742/naregua
+Escrito em:   02/12/2026
+Situação:     medida na data acima, rodando; o que não está pronto está
+              dito na seção 9, e não maquiado.
+
+
+--------------------------------------------------------------------------------
+1. O QUE O SISTEMA RESOLVE
+--------------------------------------------------------------------------------
+
+Barbearia de bairro marca horário por WhatsApp. Quem atende para no meio do
+corte para responder, anota em caderno ou na memória, e três coisas acontecem
+sempre:
+
+  - dois clientes acabam marcados na mesma cadeira, no mesmo horário;
+  - o cliente não sabe se tem vaga sem perguntar, e desiste;
+  - ninguém sabe quanto entrou no mês, nem quem faltou.
+
+O Na Régua é um marketplace de barbearias: o cliente acha a barbearia, escolhe
+o serviço e o barbeiro, e marca o horário sozinho, sem conversar com ninguém.
+
+O produto existe de verdade, no ar, construído sobre uma plataforma de backend
+gerenciado. O Projeto Experimental RECONSTRÓI o backend com a arquitetura que o
+termo de aceite exige: microsserviços, um banco por serviço, comunicação por
+evento e infraestrutura declarada em código.
+
+
+--------------------------------------------------------------------------------
+2. O ESCOPO DO MVP
+--------------------------------------------------------------------------------
+
+DENTRO:
+
+  1. Cadastro e autenticação de conta
+  2. Cadastro de barbearia, com horário de funcionamento
+  3. Cadastro de serviços, barbeiros e expediente
+  4. Consulta de horários livres
+  5. AGENDAMENTO COM GARANTIA DE QUE A CADEIRA NÃO É MARCADA DUAS VEZES
+  6. Cancelamento, conclusão e registro de falta
+
+O item 5 é o núcleo. É ele que demonstra a viabilidade técnica da proposta, e
+é nele que o projeto foi defendido.
+
+FORA, registrado para não criar expectativa:
+
+  - Pagamento do corte. O cliente paga no balcão, como já paga. O sistema
+    trata só o pagamento DA BARBEARIA PARA A PLATAFORMA.
+  - Emissão de nota fiscal.
+  - Controle de estoque.
+  - Rede social: não há perfil de cliente, seguidores nem feed.
+
+
+--------------------------------------------------------------------------------
+3. O CRITÉRIO DE SUCESSO, E A SITUAÇÃO HOJE
+--------------------------------------------------------------------------------
+
+O MVP é considerado entregue quando, no ambiente local:
+
+  1. uma pessoa cria conta e autentica;
+  2. a barbearia cadastra serviço, barbeiro e expediente;
+  3. N pedidos de agendamento para o mesmo barbeiro e horário chegam
+     SIMULTANEAMENTE, e exatamente um é aceito;
+  4. nenhum agendamento confirmado ao cliente está ausente do banco;
+  5. cancelar libera a cadeira; concluir não libera.
+
+O item 3 é verificado por teste automatizado, não por conferência manual.
+
+SITUAÇÃO EM 02/12/2026:
+
+  item 1  conta e autenticação ................ PRONTO   17 testes no AUTH
+  item 2  serviço, barbeiro e expediente ...... PARCIAL  ver seção 9
+  item 3  concorrência ....................... PRONTO   33 testes no AGD,
+                                                        30 pedidos simultâneos
+  item 4  nada confirmado fora do banco ....... PRONTO   mesmo teste
+  item 5  cancelar libera, concluir não ....... PRONTO
+
+O item 2 é parcial por um motivo específico, e é importante que seja dito
+assim: o expediente CHEGA ao agendamento e funciona, mas quem deveria
+publicá-lo é o serviço CAT, que ainda não existe. Hoje o retrato do expediente
+é entregue pelo semeador da demonstração, pela MESMA função que o consumidor
+da fila chama. O transporte é simulado; a validação, a regra de ordem e a
+escrita no banco são o código de produção, sem desvio.
+
+
+--------------------------------------------------------------------------------
+4. OS SERVIÇOS E OS BANCOS
+--------------------------------------------------------------------------------
+
+Oito serviços, cada um com o SEU PRÓPRIO BANCO no mesmo Postgres:
+
+  auth   Identidade      conta, sessão, token                    PRONTO
+  bar    Barbearia       perfil, horário, membros                A FAZER
+  cat    Catálogo        serviços, barbeiros, expediente         A FAZER
+  agd    Agendamento     marcar, cancelar, remarcar — o núcleo   PRONTO
+  ass    Assinatura      planos e ciclo de uso                   A FAZER
+  ava    Avaliação       nota e comentário do atendimento        PRONTO
+  pag    Pagamento       cobrança da plataforma à barbearia      PRONTO
+  not    Notificação     avisos por evento                       PRONTO
+
+Nenhum serviço lê a tabela do outro. A separação é imposta por USUÁRIO DO
+POSTGRES — `REVOKE CONNECT` do público e um `svc_<sigla>` por banco — e não
+por combinação entre as pessoas do grupo. Com um banco só, o contrato entre
+serviços viraria a tabela, e mudar uma coluna quebraria o vizinho sem aviso.
+
+Isso tem um preço, e o preço é a seção 6.
+
+
+--------------------------------------------------------------------------------
+5. PASSO A PASSO: O CAMINHO DE UM AGENDAMENTO
+--------------------------------------------------------------------------------
+
+É este o percurso que a tela `agendar.html` mostra, na ordem, nos seis
+cartões numerados.
+
+
+PASSO 1 — A CONTA E O TOKEN
+---------------------------
+
+  POST /auth/contas      { nome, email, senha }
+  POST /auth/sessoes     { email, senha }  ->  { token, conta }
+
+A senha é guardada com bcrypt, custo 10. Nunca em texto, nunca reversível.
+
+Senha errada e e-mail inexistente devolvem a MESMA resposta. Respostas
+diferentes contariam a quem tentasse adivinhar quais e-mails existem na base.
+
+O token é assinado (JWT, audiência de sessão, 12 horas) e os outros serviços
+o conferem POR ASSINATURA, sem chamada de rede ao AUTH. Se o AUTH cair, quem
+já está logado continua agendando — e nenhum serviço fica esperando por ele.
+
+Na mesma transação do cadastro, um evento `conta_criada` é gravado na tabela
+`outbox`. O porquê está no passo 6.
+
+
+PASSO 2 — O EXPEDIENTE CHEGA AO AGENDAMENTO (POR EVENTO, NÃO POR CHAMADA)
+------------------------------------------------------------------------
+
+A barbearia define, no CAT, que o barbeiro trabalha de segunda a sábado das
+9h às 18h, e que amanhã das 12h às 13h é almoço.
+
+O CAT NÃO é consultado pelo AGD na hora de agendar. Em vez disso publica o
+evento `expediente_mudou`, e o AGD mantém uma cópia local — as tabelas
+`expediente_espelho` e `bloqueio_espelho`.
+
+Por que não perguntar ao CAT na hora: a pergunta "esse horário está no
+expediente?" acontece DENTRO da transação do agendamento. Uma chamada HTTP ali
+dentro seguraria a transação pelo tempo da rede, e todo agendamento daquele
+barbeiro ficaria na fila atrás dela. Um CAT lento derrubaria o núcleo do
+produto.
+
+O preço é consistência eventual: mudar o expediente leva alguns segundos para
+valer. A fonte de verdade continua sendo o CAT.
+
+O evento é um RETRATO COMPLETO do barbeiro, não um delta:
+
+  {
+    "idBarbeiro": "uuid",
+    "expediente": [ { "diaDaSemana": 1, "comecaEm": "09:00",
+                      "terminaEm": "18:00" } ],
+    "bloqueios":  [ { "id": "uuid",
+                      "comecaEm": "2026-12-03T12:00:00-03:00",
+                      "terminaEm": "2026-12-03T13:00:00-03:00",
+                      "motivo": "almoço" } ]
+  }
+
+O consumidor apaga tudo daquele barbeiro e regrava. Assim a entrega repetida
+— que o contrato da fila GARANTE acontecer, porque é "ao menos uma vez" —
+produz exatamente o mesmo estado final.
+
+E há um caso que quase passou batido: o SQS NÃO GARANTE ORDEM. Dois retratos
+do mesmo barbeiro podem chegar trocados, e aplicar o mais velho por último
+deixaria o espelho descrevendo um expediente que o CAT já abandonou — o
+agendamento passaria a recusar horário legítimo sem ninguém entender por quê.
+A proteção é o campo `pendente_desde`, que o publicador já mandava: é o
+instante em que o evento foi gravado na transação do CAT, um relógio da
+ORIGEM. Retrato mais velho que o espelho é descartado.
+
+
+PASSO 3 — OS HORÁRIOS LIVRES
+----------------------------
+
+  GET /agd/barbeiros/{id}/livres?dia=2026-12-03&duracaoMin=30
+
+Rota PÚBLICA, sem sessão: o cliente precisa ver a agenda antes de criar conta,
+senão a barbearia perde a visita.
+
+O cálculo parte do expediente espelhado, subtrai os bloqueios e subtrai o que
+já está marcado, em passos de 15 minutos, e só oferece o início em que o
+serviço INTEIRO cabe antes do fim do expediente.
+
+Isto é CONSULTA, NÃO RESERVA. Entre ver o horário livre e tocar em "Agendar",
+outra pessoa pode marcar. É por isso que a tela trata a recusa
+`horario_ocupado` mesmo tendo acabado de mostrar aquele horário como livre.
+Quem garante não é esta consulta — é o passo 5.
+
+
+PASSO 4 — O PEDIDO
+------------------
+
+  POST /agd/agendamentos
+  Authorization: Bearer <token>
+  { idBarbearia, idBarbeiro, idServico, dia, comecaEm, duracaoMin,
+    valorCentavos }
+
+O dono do agendamento NÃO vem no corpo: sai do token. Se viesse no corpo,
+qualquer pessoa logada poderia marcar no nome de outra.
+
+
+PASSO 5 — O NÚCLEO: UMA TRANSAÇÃO, CINCO VERIFICAÇÕES, UMA CONSTRAINT
+---------------------------------------------------------------------
+
+Tudo abaixo acontece dentro de UMA transação:
+
+  1. O horário já passou?
+     Conferido com `clock_timestamp()` no fuso America/Sao_Paulo.
+     Não com `now()`: `now()` é `transaction_timestamp()` e CONGELA no
+     início da transação. Como o pedido pode esperar na fila de uma trava,
+     ele seria julgado com o relógio de antes da espera.
+
+  2. O horário cabe no expediente espelhado?
+
+  3. Há bloqueio nesse intervalo?
+
+  4. INSERT na tabela `agendamento`.
+
+  5. INSERT do evento `agendamento_criado` na `outbox`.
+
+As verificações 1 a 3 são da aplicação, e NENHUMA delas garante o item 5 do
+escopo. Entre "verifiquei que está livre" e "gravei" existe uma janela. Sob
+dois cliques simultâneos essa janela é alcançada, e os dois agendamentos
+entram. É assim que sistema de agenda marca duas pessoas na mesma cadeira.
+
+Quem garante é o banco:
+
+  CONSTRAINT cadeira_ocupada_uma_vez EXCLUDE USING gist (
+    id_barbeiro WITH =,
+    tsrange((dia + comeca_em), (dia + termina_em), '[)') WITH &&
+  ) WHERE (status IN ('agendado', 'concluido'))
+
+Três decisões estão aí dentro, e cada uma responde uma pergunta de banca:
+
+  - EXCLUDE USING gist, e não verificação no código: a constraint não tem
+    janela. O segundo INSERT é recusado pelo Postgres, sempre. Exige a
+    extensão `btree_gist`, porque `uuid` não tem classe de operador gist por
+    padrão.
+
+  - '[)' e não '[]': com intervalo fechado, um atendimento que termina às
+    10h30 bloquearia o que começa às 10h30, e a agenda perderia um horário a
+    cada corte.
+
+  - WHERE status IN ('agendado','concluido'): sem o filtro, um atendimento
+    cancelado continuaria ocupando a cadeira para sempre. É o filtro que faz
+    "cancelar libera a cadeira" valer — item 5 do critério.
+
+O que o serviço faz é TRADUZIR a recusa do Postgres em resposta de negócio:
+
+  SQLSTATE 23P01  exclusion_violation      ->  409 horario_ocupado
+  SQLSTATE 23505  unique_violation         ->  409, conforme o índice
+  SQLSTATE 40P01  deadlock_detected        ->  tenta de novo (abaixo)
+  SQLSTATE 40001  serialization_failure    ->  tenta de novo
+  sem conexão no pool                      ->  503 com Retry-After
+
+O impasse (deadlock) merece parágrafo próprio, porque foi achado pelo Daniel
+rodando a suíte na máquina dele, e NÃO pelos nossos testes, que passaram seis
+vezes antes. Sob concorrência alta, dois pedidos podem travar um no outro; o
+Postgres mata um com 40P01. Sem tratamento, isso vazava como HTTP 500 — "erro
+nosso, desista" — quando o caso é o oposto: é congestionamento, e tentar de
+novo adianta. A correção é repetir a TRANSAÇÃO inteira, até cinco vezes, com
+recuo que cresce (2, 4, 8, 16 ms) mais um sorteio de até 20 ms para as
+tentativas não se realinharem. Esgotadas as cinco, a resposta é 503
+`servico_ocupado`, não 500. Medido depois: 30 pedidos × 10 rodadas e 120 × 8,
+zero erros crus, exatamente um aceito por rodada.
+
+
+PASSO 6 — O EVENTO SAI (OUTBOX), E OS OUTROS SERVIÇOS REAGEM
+------------------------------------------------------------
+
+O evento é gravado na tabela `outbox` NA MESMA TRANSAÇÃO do agendamento. Não
+depois.
+
+O motivo: se o serviço gravasse o agendamento, desse commit e só então
+tentasse publicar, existiria o instante em que o corte está marcado e o evento
+se perdeu — e ninguém nunca ficaria sabendo. Com a outbox, ou os dois entram
+ou nenhum entra. Um publicador separado lê as linhas pendentes e manda para o
+SNS; se cair entre publicar e marcar como publicado, o evento sai de novo.
+
+Por isso a entrega é AO MENOS UMA VEZ, nunca exatamente uma, e por isso todo
+consumidor tem de ser idempotente. Cada um tem a sua chave:
+
+  not  UNIQUE (id_evento)              não notifica duas vezes
+  ava  UNIQUE (id_agendamento)         uma avaliação por atendimento
+  pag  UNIQUE (id_evento_externo)      webhook repetido não lança duas vezes
+  agd  retrato completo + pendente_desde   (passo 2)
+
+E a notificação é por evento, não por chamada direta, por um motivo prático:
+se o AGD chamasse o NOT por HTTP, o provedor de e-mail fora do ar derrubaria o
+agendamento junto. Por evento, o corte é marcado e o aviso sai quando der.
+
+
+PASSO 7 — CANCELAR, CONCLUIR, FALTA
+-----------------------------------
+
+  POST /agd/agendamentos/{id}/cancelar   { por: "cliente" | "barbearia" }
+  POST /agd/agendamentos/{id}/concluir
+  POST /agd/agendamentos/{id}/falta
+
+Cancelar muda o status para `cancelado_pelo_cliente` ou
+`cancelado_pela_barbearia`. Como esses status estão FORA do `WHERE` da
+constraint, a cadeira é liberada na hora, sem nenhum código a mais.
+
+Concluir move para `concluido`, que está DENTRO do filtro: a cadeira segue
+ocupada, porque o atendimento aconteceu. É assim que o histórico não vira
+agenda livre.
+
+Cancelar também publica `agendamento_cancelado`, e concluir publica
+`atendimento_concluido` — este último é o que libera a avaliação no AVA.
+
+
+--------------------------------------------------------------------------------
+6. O QUE A SEPARAÇÃO EM BANCOS COBRA
+--------------------------------------------------------------------------------
+
+`id_barbearia`, `id_barbeiro`, `id_servico` e `id_cliente` apontam para linhas
+em OUTROS bancos. Por isso NÃO existe chave estrangeira entre eles. Não é
+esquecimento: é a consequência da decisão.
+
+O que se ganha: nenhum serviço pode ler a tabela do outro, e mudar uma coluna
+não quebra o vizinho.
+
+O que se perde: a integridade entre serviços não é garantida pelo banco. Um
+agendamento pode, em princípio, apontar para um barbeiro que o CAT apagou. O
+tratamento é por evento (o CAT avisa, e o AGD reage), e isso é consistência
+eventual, não imediata.
+
+Dizer isso em voz alta na banca é melhor do que ser perguntado e não ter
+resposta.
+
+
+--------------------------------------------------------------------------------
+7. COMO RODAR A DEMONSTRAÇÃO
+--------------------------------------------------------------------------------
+
+Pré-requisitos: Docker Desktop aberto, Node 22 ou mais novo.
+
+  git clone https://github.com/zzin742/naregua.git
+  cd naregua
+  npm install
+  bash scripts/demo.sh
+
+O script sobe Postgres, Redis e LocalStack, roda as migrations, sobe AUTH e
+AGD, sobe a interface, ESPERA cada peça responder antes da seguinte, e semeia
+dois barbeiros com expediente, três serviços e uma conta de cliente. Ctrl+C
+derruba o que ele subiu.
+
+Depois, no navegador:
+
+  http://localhost:5173/agendar.html
+
+A tela tem seis cartões, na ordem dos passos da seção 5. O cartão 6 dispara N
+pedidos de agendamento SIMULTÂNEOS para o mesmo barbeiro e horário, do
+navegador, e mostra o placar: 1 aceito, N-1 recusados, 0 erros crus.
+
+ATENÇÃO, e isto já estragou uma apresentação: `npm test` dá TRUNCATE nas
+tabelas para começar limpo. Rodar os testes apaga os dados da demonstração, a
+tela fica vazia e o login passa a falhar. Se isso acontecer:
+
+  node scripts/semear-mvp.mjs
+
+Leva poucos segundos e imprime credenciais novas.
+
+A prova oficial do critério do MVP continua sendo o teste, não a tela:
+
+  cd services/agd && npm test
+  npm run test:db          # as constraints que o banco recusa
+
+
+--------------------------------------------------------------------------------
+8. O QUE PROVA O QUÊ
+--------------------------------------------------------------------------------
+
+  tela agendar.html, cartões 1 a 5 ...... o fluxo existe e funciona
+  tela agendar.html, cartão 6 ........... a concorrência, visível
+  services/agd/tests/agendamentos.test.js  33 testes; é a PROVA do item 3
+  services/agd/tests/espelhos.test.js ... 15 testes; o evento virando espelho
+  services/auth/tests ................... 17 testes
+  db/testes/constraints.test.sql ........ as regras que o banco recusa
+  .github/workflows/ci.yml .............. roda tudo isso a cada push, e
+                                          DERRUBA uma constraint de propósito
+                                          para exigir que o teste acuse
+
+O último item é o que mais importa para quem já perdeu tempo com teste
+mentiroso: teste que não falha quando a regra some não prova nada.
+
+
+--------------------------------------------------------------------------------
+9. O QUE AINDA NÃO ESTÁ PRONTO
+--------------------------------------------------------------------------------
+
+  services/bar   barbearia, horário de funcionamento, membros
+  services/cat   serviços, barbeiros, expediente, bloqueios
+                 -> frente do Daniel; é quem deve PUBLICAR `expediente_mudou`
+  services/ass   assinatura (plano mensal de cortes)
+                 -> fora do caminho do MVP
+
+  Enquanto BAR e CAT não existem, a tela lê barbearia, barbeiros e serviços
+  de `web/public/catalogo-semeado.json`, escrito pelo semeador, E AVISA ISSO
+  NA TELA, visível, em cima. Os horários livres e o agendamento são reais.
+
+  Pendente de integração: o pull request #1 (serviços NOT, AVA, PAG e as
+  telas de avaliação e pagamento, do Leandro) está aberto.
+
+  Pendente de infraestrutura: o deploy em AWS depende de uma sessão do
+  Learner Lab, que expira. O Terraform está em três camadas e validado no CI;
+  o que fica no ar é o que o laboratório permite manter.
+
+
+--------------------------------------------------------------------------------
+10. QUEM FEZ O QUÊ
+--------------------------------------------------------------------------------
+
+  José     núcleo e infraestrutura: AGD, AUTH, espelhos, Terraform, CI,
+           observabilidade, a tela do fluxo do MVP
+           documentos 05 (Arquitetura em Nuvem), 07 (ADR), 08 (Planejamento)
+
+  Daniel   dados e catálogo: BAR, CAT, o evento `expediente_mudou`
+           documentos 03 (Fluxo de Dados), 04 (MER)
+
+  Leandro  eventos e borda: NOT, AVA, PAG, telas de avaliação e pagamento
+           documentos 01 (Solicitação), 02 (Requisitos), 06 (C4)
+
+A arguição é individual: cada um responde pela sua frente, e o histórico do
+repositório mostra quem commitou o quê.
+
+================================================================================
