@@ -12,7 +12,10 @@ services:
       POSTGRES_USER: naregua
       POSTGRES_PASSWORD: naregua
       POSTGRES_DB: postgres
-    ports: ["5432:5432"]
+    # PGPORT é a mesma variável que db/migrar.js e packages/shared/src/banco.js
+    # leem: em máquina que já tem um PostgreSQL nativo na 5432, quem
+    # responderia em localhost seria ele, e a conexão falharia por senha.
+    ports: ["${PGPORT:-5432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
