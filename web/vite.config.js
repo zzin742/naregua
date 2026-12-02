@@ -1,16 +1,36 @@
 import { defineConfig } from 'vite';
 
+/**
+ * As chamadas de API saem com prefixo (`/agd/...`, `/auth/...`) e o Vite
+ * as encaminha ao serviço dono do prefixo.
+ *
+ * Por que não um gateway único: a primeira versão mandava tudo para
+ * `localhost:3000`, com o comentário "gateway" — e esse gateway não
+ * existe no projeto. A porta 3000 só aparece como porta interna do
+ * Grafana, publicada em 3030. O efeito era a tela carregar e não trazer
+ * dado nenhum, sem erro visível no navegador além de 504.
+ *
+ * O prefixo é mantido de propósito: cada serviço já tira o seu com
+ * `tirarPrefixo()`, porque na AWS quem roteia é o ALB por caminho. Com
+ * `rewrite` aqui, o local deixaria de parecer com a nuvem.
+ */
+const porta = {
+  auth: 3001,
+  bar: 3002,
+  cat: 3003,
+  agd: 3004,
+  ava: 3005,
+  pag: 3006,
+};
+
 export default defineConfig({
   server: {
     port: 5173,
-    proxy: {
-      // Redireciona chamadas de API para o gateway (porta 3000)
-      '/agd': 'http://localhost:3000',
-      '/ava': 'http://localhost:3000',
-      '/pag': 'http://localhost:3000',
-      '/auth': 'http://localhost:3000',
-      '/bar': 'http://localhost:3000',
-      '/cat': 'http://localhost:3000',
-    },
+    proxy: Object.fromEntries(
+      Object.entries(porta).map(([servico, p]) => [
+        `/${servico}`,
+        { target: `http://localhost:${p}`, changeOrigin: true },
+      ]),
+    ),
   },
 });
