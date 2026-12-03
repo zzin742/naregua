@@ -19,6 +19,7 @@
  * tipo de coisa que a banca pergunta e que não tem resposta boa.
  */
 
+import { carregarCatalogo as carregarDoCatalogo } from './api/catalogo.js';
 import {
   criarConta, entrar, sessaoAtual, esquecerSessao,
 } from './api/auth.js';
@@ -74,21 +75,17 @@ const barbeiroEscolhido = () => estado.barbeiros.find((b) => b.id === $('barbeir
 // ── catálogo ─────────────────────────────────────────────────────────
 
 /**
- * Carrega o catálogo.
+ * Carrega o catálogo e monta os dois seletores.
  *
- * Tenta o CAT primeiro: quando o serviço existir, a tela passa a ler
- * dele sem precisar de mudança. Enquanto não existir, usa o arquivo do
- * semeador e avisa na tela.
+ * Quem decide a fonte é `api/catalogo.js`: o CAT quando responde, o
+ * retrato do semeador quando não. A tela só precisa saber qual das duas
+ * veio, para dizer isso em voz alta — mostrar dado de retrato como se
+ * fosse atual é pior do que não mostrar.
  */
 async function carregarCatalogo() {
-  let semeado = null;
+  const catalogo = await carregarDoCatalogo();
 
-  try {
-    const r = await fetch('/catalogo-semeado.json', { cache: 'no-store' });
-    if (r.ok) semeado = await r.json();
-  } catch { /* tratado abaixo */ }
-
-  if (!semeado) {
+  if (!catalogo) {
     $('aviso-catalogo').hidden = false;
     $('aviso-catalogo').innerHTML =
       'Catálogo não encontrado. Rode <code>node scripts/semear-mvp.mjs</code> '
@@ -96,48 +93,33 @@ async function carregarCatalogo() {
     return false;
   }
 
-  estado.catalogo = semeado;
-  estado.servicos = semeado.servicos;
-  estado.barbeiros = semeado.barbeiros;
+  estado.catalogo = catalogo;
+  estado.servicos = catalogo.servicos;
+  estado.barbeiros = catalogo.barbeiros;
 
-  // o CAT é a fonte de verdade quando existe
-  try {
-    const r = await fetch(`/api/cat/barbearias/${semeado.barbearia.id}/servicos`);
-    if (r.ok) {
-      const doCat = await r.json();
-      if (Array.isArray(doCat) && doCat.length > 0) {
-        estado.servicos = doCat.map((s) => ({
-          id: s.id,
-          nome: s.nome,
-          duracaoMin: s.duracao_min ?? s.duracaoMin,
-          precoCentavos: s.preco_centavos ?? s.precoCentavos,
-        }));
-        $('aviso-servicos').hidden = false;
-        $('aviso-servicos').textContent = 'Serviços lidos do CAT.';
-      }
-    }
-  } catch { /* CAT ainda não existe: segue com o semeado */ }
-
-  if (estado.servicos === semeado.servicos) {
+  if (catalogo.fonte === 'cat') {
+    $('aviso-servicos').hidden = false;
+    $('aviso-servicos').textContent = 'Equipe e serviços lidos do CAT.';
+  } else {
     $('aviso-catalogo').hidden = false;
     $('aviso-catalogo').innerHTML =
-      `<strong>Catálogo semeado.</strong> Os serviços BAR e CAT ainda não existem, `
-      + `então barbearia, barbeiros e serviços vêm de `
-      + `<code>web/public/catalogo-semeado.json</code>. O agendamento e os `
-      + `horários livres são reais, do AGD.`;
+      '<strong>Catálogo do retrato.</strong> O CAT não respondeu, então equipe e '
+      + 'serviços vêm de <code>web/public/catalogo-semeado.json</code>, que é um '
+      + 'retrato do momento da semeadura. O agendamento e os horários livres '
+      + 'continuam reais, do AGD.';
   }
 
   $('servico').innerHTML = estado.servicos
     .map((s) => `<option value="${s.id}">${s.nome} · ${s.duracaoMin} min · ${dinheiro(s.precoCentavos)}</option>`)
     .join('');
   $('barbeiro').innerHTML = estado.barbeiros
-    .map((b) => `<option value="${b.id}">${b.nome} — ${b.cadeira ?? ''}</option>`)
+    .map((b) => `<option value="${b.id}">${b.nome}${b.cadeira ? ` — ${b.cadeira}` : ''}</option>`)
     .join('');
-  $('dia').value = semeado.diaSugerido ?? new Date().toISOString().slice(0, 10);
+  $('dia').value = catalogo.diaSugerido ?? new Date().toISOString().slice(0, 10);
 
-  if (semeado.contaDeDemonstracao && !$('email').value) {
-    $('email').value = semeado.contaDeDemonstracao.email;
-    $('senha').value = semeado.contaDeDemonstracao.senha;
+  if (catalogo.contaDeDemonstracao && !$('email').value) {
+    $('email').value = catalogo.contaDeDemonstracao.email;
+    $('senha').value = catalogo.contaDeDemonstracao.senha;
   }
 
   return true;

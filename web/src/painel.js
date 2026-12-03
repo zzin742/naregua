@@ -10,10 +10,12 @@
  * A diferença que importa entre esta tela e a do cliente não é visual, é
  * de permissão: aqui a barbearia mexe na agenda de TODOS os barbeiros,
  * enquanto o cliente só enxerga o que é dele. Hoje o AGD confere a
- * sessão, mas ainda não sabe QUEM é dono ou membro de qual barbearia —
- * isso nasce do evento `membro_aceito`, que é do BAR, e ainda não
- * existe. Até lá, qualquer conta autenticada abre este painel, e isso
- * está dito em voz alta aqui em cima em vez de ficar escondido.
+ * sessão, mas não sabe QUEM é dono ou membro de qual barbearia. O
+ * evento `membro_aceito` já existe e o CAT já mantém o espelho de
+ * membros a partir dele; falta replicar esse espelho no AGD e conferi-lo
+ * nas rotas que este painel chama. Até lá, qualquer conta autenticada
+ * abre este painel, e isso está dito em voz alta na própria tela em vez
+ * de ficar escondido.
  *
  * O encaixe é o caso que mais mostra o produto: cliente que chegou sem
  * marcar, anotado na hora, sem conta. Ele ocupa a cadeira igual a
@@ -22,6 +24,7 @@
  */
 
 import { entrar, sessaoAtual, esquecerSessao } from './api/auth.js';
+import { carregarCatalogo as carregarDoCatalogo } from './api/catalogo.js';
 import { motivoLegivel } from './api/agd.js';
 
 const $ = (id) => document.getElementById(id);
@@ -67,13 +70,9 @@ async function pedir(caminho, { metodo = 'GET', corpo } = {}) {
 // ── catálogo ─────────────────────────────────────────────────────────
 
 async function carregarCatalogo() {
-  let semeado = null;
-  try {
-    const r = await fetch('/catalogo-semeado.json', { cache: 'no-store' });
-    if (r.ok) semeado = await r.json();
-  } catch { /* tratado abaixo */ }
+  const catalogo = await carregarDoCatalogo();
 
-  if (!semeado) {
+  if (!catalogo) {
     $('aviso-catalogo').hidden = false;
     $('aviso-catalogo').innerHTML =
       'Catálogo não encontrado. Rode <code>node scripts/semear-mvp.mjs</code> '
@@ -81,28 +80,38 @@ async function carregarCatalogo() {
     return false;
   }
 
-  estado.catalogo = semeado;
-  estado.barbeiros = semeado.barbeiros;
-  estado.servicos = semeado.servicos;
+  estado.catalogo = catalogo;
+  estado.barbeiros = catalogo.barbeiros;
+  estado.servicos = catalogo.servicos;
+
+  // O aviso fica, e com o motivo certo: o BAR existe e já publica
+  // `membro_aceito`; o CAT já guarda o espelho de membros. Quem ainda não
+  // tem espelho nem checagem é o AGD, e são as rotas DELE que este painel
+  // chama. Enquanto isso não existir, dizer em voz alta é mais honesto do
+  // que esconder.
+  const deOnde = catalogo.fonte === 'cat'
+    ? 'Equipe e serviços lidos do CAT.'
+    : 'O CAT não respondeu: equipe e serviços vêm do retrato do semeador.';
 
   $('aviso-catalogo').hidden = false;
   $('aviso-catalogo').innerHTML =
     '<strong>Painel sem controle de papel.</strong> O AGD confere a sessão, '
-    + 'mas ainda não sabe quem é dono ou membro de qual barbearia — isso vem '
-    + 'do evento <code>membro_aceito</code>, do serviço BAR, que não existe '
-    + 'ainda. Até lá, qualquer conta autenticada abre este painel.';
+    + 'mas não sabe quem é dono ou membro de qual barbearia: o espelho de '
+    + 'membros existe no CAT, alimentado por <code>membro_aceito</code>, e '
+    + 'ainda não foi replicado no AGD. Até lá, qualquer conta autenticada '
+    + `abre este painel. ${deOnde}`;
 
   $('barbeiro').innerHTML = estado.barbeiros
-    .map((b) => `<option value="${b.id}">${b.nome} — ${b.cadeira ?? ''}</option>`).join('');
+    .map((b) => `<option value="${b.id}">${b.nome}${b.cadeira ? ` — ${b.cadeira}` : ''}</option>`).join('');
   $('servico').innerHTML = estado.servicos
     .map((s) => `<option value="${s.id}">${s.nome} · ${s.duracaoMin} min · ${dinheiro(s.precoCentavos)}</option>`)
     .join('');
-  $('dia').value = semeado.diaSugerido ?? new Date().toISOString().slice(0, 10);
+  $('dia').value = catalogo.diaSugerido ?? new Date().toISOString().slice(0, 10);
   $('hora-encaixe').value = '15:00';
 
-  if (semeado.contaDeDemonstracao && !$('email').value) {
-    $('email').value = semeado.contaDeDemonstracao.email;
-    $('senha').value = semeado.contaDeDemonstracao.senha;
+  if (catalogo.contaDeDemonstracao && !$('email').value) {
+    $('email').value = catalogo.contaDeDemonstracao.email;
+    $('senha').value = catalogo.contaDeDemonstracao.senha;
   }
   return true;
 }
