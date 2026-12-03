@@ -203,9 +203,48 @@ describe('ordem dos eventos', () => {
     // milissegundo. Truncado em milissegundos (o que um Date do
     // JavaScript faz), o gerado_em empataria, e um consumidor que
     // descarta o "não mais novo" jogaria fora o evento mais recente.
+    //
+    // Não dá para exigir seis casas decimais no texto: o Postgres
+    // imprime o timestamptz SEM os zeros à direita, então o microssegundo
+    // 925470 sai como `.92547` e 925000 sai como `.925`. A primeira
+    // versão deste teste exigia `\d{6}` e reprovava a CI uma vez a cada
+    // dez execuções, por um valor perfeitamente correto.
+    //
+    // O que importa não é a forma do texto, é a precisão guardada. Então
+    // pergunta ao banco: sobra alguma coisa depois do milissegundo?
     await definirExpediente(DONO, zeca.id, SEMANA);
-    const [ev] = await eventos(zeca.id);
-    assert.match(ev.gerado_em, /T\d{2}:\d{2}:\d{2}\.\d{6}/, `gerado_em sem microssegundos: ${ev.gerado_em}`);
+    await bloquear(DONO, zeca.id, periodo('12:00', '13:00'));
+    await bloquear(DONO, zeca.id, periodo('15:00', '16:00'));
+    await bloquear(DONO, zeca.id, periodo('17:00', '18:00'));
+
+    const evs = await eventos(zeca.id);
+    assert.ok(evs.length >= 4, `esperava ao menos 4 eventos, vieram ${evs.length}`);
+
+    // Nenhum empate: é a consequência que o consumidor depende.
+    const textos = evs.map((e) => e.gerado_em);
+    assert.equal(new Set(textos).size, textos.length, `gerado_em repetido: ${textos}`);
+
+    // E ao menos um com resto abaixo do milissegundo, o que prova que a
+    // precisão guardada é de microssegundo e não de milissegundo. Cair
+    // num milissegundo exato é 1 em 1000; nos quatro ao mesmo tempo,
+    // 1 em 10^12.
+    // O `gerado_em` mora dentro do payload, não é coluna da outbox. O
+    // cast devolve a precisão guardada sem depender de como o texto foi
+    // impresso, que é justamente o que enganava a versão antiga.
+    const { rows } = await pool.query(
+      `SELECT count(*) FILTER (
+         WHERE (payload->>'gerado_em')::timestamptz
+             <> date_trunc('milliseconds', (payload->>'gerado_em')::timestamptz)
+       ) AS com_resto
+         FROM outbox
+        WHERE tipo_evento = 'expediente_mudou'
+          AND payload->>'id_barbeiro' = $1`,
+      [zeca.id],
+    );
+    assert.ok(
+      Number(rows[0].com_resto) > 0,
+      'todo gerado_em caiu em milissegundo exato: a precisão guardada é de milissegundo',
+    );
   });
 
   test('gerado_em é o instante em que o estado foi lido, e não o início da transação', async () => {
