@@ -14,11 +14,11 @@ function passar(nome, url) {
 
 test('tira o prefixo que o ALB encaminha', () => {
   assert.equal(passar('auth', '/api/auth/saude'), '/saude');
-  assert.equal(passar('lei', '/api/lei/leiloes/7/lances'), '/leiloes/7/lances');
+  assert.equal(passar('agd', '/api/agd/agendamentos/7/cancelar'), '/agendamentos/7/cancelar');
 });
 
 test('preserva a query', () => {
-  assert.equal(passar('cat', '/api/cat/equipamentos?pagina=2'), '/equipamentos?pagina=2');
+  assert.equal(passar('cat', '/api/cat/servicos?pagina=2'), '/servicos?pagina=2');
   assert.equal(passar('cat', '/api/cat?pagina=2'), '/?pagina=2');
 });
 
@@ -35,5 +35,5 @@ test('nao confunde o prefixo de outro servico', () => {
   // o ALB nunca manda isto para o AUTH, mas trocar /api/autheticar por
   // /eticar seria um erro silencioso se o teste fosse so de prefixo
   assert.equal(passar('auth', '/api/authenticacao'), '/api/authenticacao');
-  assert.equal(passar('cau', '/api/cat/equipamentos'), '/api/cat/equipamentos');
+  assert.equal(passar('ava', '/api/cat/servicos'), '/api/cat/servicos');
 });

@@ -30,24 +30,24 @@ async function comApp(montar) {
   };
 }
 
-describe('métricas HTTP (RNF-021)', () => {
+describe('métricas HTTP (RNF-017)', () => {
   test('o rótulo de rota é o padrão, não a URL', async () => {
     const t = await comApp((app) => {
-      app.get('/leiloes/:id/lances', (_req, res) => res.json({ ok: true }));
+      app.get('/barbeiros/:id/livres', (_req, res) => res.json({ ok: true }));
     });
 
-    await t.pegar('/leiloes/7/lances');
-    await t.pegar('/leiloes/8/lances');
+    await t.pegar('/barbeiros/7/livres');
+    await t.pegar('/barbeiros/8/livres');
     const saida = await t.texto();
     await t.fechar();
 
-    assert.match(saida, /rota="\/leiloes\/:id\/lances"/);
-    assert.doesNotMatch(saida, /rota="\/leiloes\/7\/lances"/,
-      'uma série por leilão derrubaria o Prometheus antes de medir nada');
+    assert.match(saida, /rota="\/barbeiros\/:id\/livres"/);
+    assert.doesNotMatch(saida, /rota="\/barbeiros\/7\/livres"/,
+      'uma série por barbeiro derrubaria o Prometheus antes de medir nada');
 
     // os dois pedidos caíram na mesma série
     const conta = saida.match(
-      /^http_requisicao_duracao_segundos_count\{.*rota="\/leiloes\/:id\/lances".*\} (\d+)$/m);
+      /^http_requisicao_duracao_segundos_count\{.*rota="\/barbeiros\/:id\/livres".*\} (\d+)$/m);
     assert.equal(conta?.[1], '2');
   });
 
@@ -121,7 +121,7 @@ describe('métricas HTTP (RNF-021)', () => {
   });
 });
 
-describe('métrica da outbox (RNF-007b)', () => {
+describe('métrica da outbox (RNF-018)', () => {
   test('publica a idade da pendencia mais antiga', async () => {
     const t = await comApp((_app, metricas) => {
       metricas.medirOutbox(async () => 420);

@@ -1,8 +1,8 @@
 /**
  * Esperas do banco e a diferença entre "recusou" e "não cheguei lá".
  *
- * O caso que importa aqui foi descoberto pelo teste de carga (T-031):
- * sob 20 clientes no mesmo leilão, o pool estourava a espera por conexão
+ * O caso que importa aqui foi descoberto pelo teste de carga:
+ * sob 20 clientes no mesmo barbeiro, o pool estourava a espera por conexão
  * e o erro subia como exceção genérica, virando HTTP 500. É carga, não
  * defeito, e o cliente precisa saber que tentar de novo adianta.
  */

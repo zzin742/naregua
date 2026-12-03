@@ -35,25 +35,54 @@ Oito microsserviços, **um banco lógico e um usuário por serviço**. Nenhum
 serviço tem permissão no banco do outro — a separação é imposta pelo Postgres,
 não por convenção de código.
 
-| Sigla | Serviço | Responsabilidade |
-|---|---|---|
-| `auth` | Identidade | conta, sessão, token |
-| `bar` | Barbearia | perfil, horário de funcionamento, membros |
-| `cat` | Catálogo | serviços, barbeiros, expediente, bloqueios |
-| **`agd`** | **Agendamento** | **marcar, cancelar, remarcar — o núcleo** |
-| `ass` | Assinatura | planos e ciclo de uso |
-| `ava` | Avaliação | nota e comentário do atendimento |
-| `pag` | Pagamento | cobrança da plataforma à barbearia |
-| `not` | Notificação | avisos por evento, nunca por chamada direta |
+| Sigla | Serviço | Responsabilidade | Situação |
+|---|---|---|---|
+| `auth` | Identidade | conta, sessão, token | pronto |
+| `bar` | Barbearia | perfil, horário de funcionamento, membros | **a fazer** |
+| `cat` | Catálogo | serviços, barbeiros, expediente, bloqueios | **a fazer** |
+| **`agd`** | **Agendamento** | **marcar, cancelar, remarcar — o núcleo** | pronto |
+| `ass` | Assinatura | planos e ciclo de uso | pronto |
+| `ava` | Avaliação | nota e comentário do atendimento | pronto |
+| `pag` | Pagamento | cobrança da plataforma à barbearia | pronto |
+| `not` | Notificação | avisos por evento, nunca por chamada direta | pronto |
+
+O schema dos oito bancos existe e está aplicado; o que falta em `bar` e `cat`
+é o código do serviço em cima dele. Enquanto o `cat` não existir, o retrato do
+expediente chega ao `agd` pelo semeador da demonstração, pela mesma função que
+o consumidor da fila chama — o que está simulado é o transporte, não a regra.
 
 Os serviços conversam por evento, com **outbox**: o evento é gravado na mesma
 transação da mudança de estado. Sem isso existe o instante em que o dado mudou
 e o evento se perdeu, e ninguém fica sabendo.
 
-## Ambiente local
+## Ver funcionando, com um comando
 
 ```bash
 npm install
+bash scripts/demo.sh
+```
+
+Sobe o banco, aplica as migrations, sobe `auth` e `agd`, sobe a interface e
+semeia dois barbeiros com expediente, três serviços e uma conta de cliente —
+esperando cada peça responder antes da seguinte. Depois:
+
+| Tela | O quê |
+|---|---|
+| http://localhost:5173/agendar.html | o cliente: entrar, ver horário livre, agendar, cancelar |
+| http://localhost:5173/painel.html | a barbearia: agenda do dia, concluir, falta, encaixe |
+
+A tela do cliente tem um sexto cartão que dispara N pedidos de agendamento
+**ao mesmo tempo**, do navegador, para o mesmo barbeiro e horário, e mostra o
+placar: um aceito, N-1 recusados, zero erro cru.
+
+O passo a passo do funcionamento está em [`MVP.txt`](MVP.txt).
+
+> **`npm test` apaga os dados da demonstração** — os testes dão `TRUNCATE` para
+> começar limpos. Depois deles, `node scripts/semear-mvp.mjs` devolve tudo.
+
+## Ambiente local
+
+```bash
 npm run db:up        # Postgres, Redis, LocalStack, Prometheus, Grafana
 npm run migrar       # cria os oito bancos e aplica as migrations
 npm run test:db      # prova as constraints críticas

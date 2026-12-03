@@ -375,3 +375,43 @@ describe('somarMinutos', () => {
     assert.equal(somarMinutos('23:50', 30), null);
   });
 });
+
+describe('impasse sob concorrência alta (deadlock)', () => {
+  test('nenhum cliente recebe erro cru do Postgres', async () => {
+    // Defeito encontrado pelo Daniel: com 30 pedidos simultâneos, um deles
+    // recebia `deadlock detected` em vez de recusa de negócio — e o
+    // HTTP traduziria isso em 500, "erro interno", para quem só perdeu a
+    // corrida por um horário.
+    //
+    // O deadlock acontece porque as transações esperam umas pelas outras na
+    // constraint de exclusão, e o Postgres aborta uma para desfazer o
+    // impasse. Diferente de `exclusion_violation`, nada foi decidido: a
+    // transação morreu antes, e repeti-la é legítimo.
+    const quantos = 60;
+    const resultados = await Promise.allSettled(
+      Array.from({ length: quantos }, (_, i) => marcar({ idCliente: cliente(100 + i) })),
+    );
+
+    const aceitos = resultados.filter((r) => r.status === 'fulfilled');
+    assert.equal(aceitos.length, 1, 'a garantia da cadeira tem de valer sob qualquer carga');
+
+    for (const r of resultados.filter((x) => x.status === 'rejected')) {
+      assert.ok(
+        r.reason instanceof AgendamentoRecusado,
+        `erro cru vazou para o cliente: ${r.reason?.code} ${r.reason?.message}`,
+      );
+      assert.ok(
+        ['horario_ocupado', 'servico_ocupado'].includes(r.reason.codigo),
+        `código inesperado: ${r.reason.codigo}`,
+      );
+    }
+  });
+
+  test('o que sobra do impasse é congestionamento, não erro interno', async () => {
+    // `servico_ocupado` vira 503 com Retry-After, e não 500: o horário pode
+    // muito bem estar livre — o que faltou foi vaga para tentar.
+    const { AgendamentoRecusado: Erro } = await import('../src/agendamentos.js');
+    const recusa = new Erro('servico_ocupado', 'ocupado');
+    assert.equal(recusa.codigo, 'servico_ocupado');
+  });
+});

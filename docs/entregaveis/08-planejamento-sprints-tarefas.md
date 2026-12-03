@@ -129,46 +129,44 @@ O MVP é considerado entregue quando, no ambiente local:
 
 **O item 3 é verificado por teste automatizado, não por conferência manual.**
 
-### Situação em 27/11/2026
+### Situação em 02/12/2026
 
 | Item | Situação |
 |---|---|
-| 1 — conta e autenticação | **Pronto** — `auth` com 12 testes |
-| 2 — cadastro de serviço e barbeiro | A fazer — frente do Daniel |
+| 1 — conta e autenticação | **Pronto** — `auth` com 17 testes |
+| 2 — cadastro de serviço, barbeiro e expediente | **Parcial** — ver abaixo |
 | **3 — concorrência** | **Pronto** — 30 pedidos simultâneos, exatamente um aceito |
 | 4 — nada confirmado fora do banco | **Pronto** — verificado no mesmo teste |
 | 5 — cancelar libera, concluir não | **Pronto** |
 
-Quatro dos cinco itens estão verificados. O que falta é a frente do Daniel, que
-alimenta o item 2 — e que não bloqueia o núcleo, porque o `agd` já funciona
-contra o espelho.
+O item 2 é o único em aberto, e é importante dizer **em que sentido** ele está
+aberto, porque "parcial" esconde duas coisas diferentes.
 
----
+O expediente **chega** ao agendamento e funciona: as tabelas
+`expediente_espelho` e `bloqueio_espelho` são alimentadas pelo evento
+`expediente_mudou`, e o consumidor que faz isso tem 15 testes próprios
+(`services/agd/tests/espelhos.test.js`), incluindo o caso do retrato que chega
+fora de ordem. Antes deste consumidor existir, os testes de agendamento
+escreviam direto no espelho — o caminho real nunca tinha sido exercitado, e
+era uma verificação que passava sem provar o que importa.
 
-## 6. Medição em 27/11/2026
+O que falta é **quem publica** o evento: o serviço `cat`. Enquanto ele não
+existir, o retrato é entregue pelo semeador da demonstração
+(`scripts/semear-mvp.mjs`), pela **mesma função** que o consumidor da fila
+chama. O que está simulado é o transporte — SNS e SQS. A validação do
+contrato, a regra de ordem e a escrita no banco são o código de produção, sem
+desvio.
 
-| Verificação | Resultado |
+Quatro dos cinco itens estão verificados por teste automatizado. O quinto
+depende da frente do Daniel, e **não bloqueia o núcleo**: a tela do MVP
+(`web/agendar.html`) executa o fluxo inteiro — entrar, consultar horário
+livre, agendar, cancelar — e o cartão 6 dispara N pedidos simultâneos do
+navegador, mostrando o critério do item 3 acontecendo ao vivo.
+
+### O que mudou desde 27/11
+
+| Data | O quê |
 |---|---|
-| `npm test` | **105 passando, 0 falhas** |
-| `npm run test:db` | todas as constraints críticas recusando o que devem |
-| Cobertura global | **91,0%** — meta 60%, nenhum arquivo sem teste |
-| `terraform validate` | Success, nas duas camadas |
-| Prometheus | coletando `auth` e `agd`; os outros seis em `down`, porque ainda não existem |
-
-> A linha do Prometheus é deliberada. Um painel que mostrasse os oito serviços
-> verdes hoje estaria mentindo, e durante a montagem deste ambiente um processo
-> de outro projeto respondia na porta 3002 e era rotulado como `bar` — um verde
-> falso, descoberto justamente porque o serviço não existe.
-
----
-
-## 7. Definition of Done
-
-Uma tarefa está pronta quando:
-
-1. O código está na `main`, com commit semântico.
-2. Tem teste automatizado que **falha se a regra for removida**. Teste que
-   passa com a regra desligada não prova nada.
-3. `npm run lint` passa sem aviso.
-4. A cobertura global continua acima de 60%.
-5. A decisão não óbvia está em comentário **no código**, não só no commit.
+| 27/11 | os oito documentos, `auth` e `agd`, Terraform, CI, observabilidade |
+| 30/11 | `not`, `ava` e `pag`, e as telas de avaliação e pagamento (Leandro) |
+| 02/12 | consumidor de `expediente_mudou` com 15 testes; a tela do fluxo do MVP; o semeador e o `scripts/demo.sh`; dois defeitos de entorno corrigidos (o `package-lock` fora de sinc, que deixava dois jobs do CI vermelhos, e o proxy da interface apontando para um gateway que não existe) |

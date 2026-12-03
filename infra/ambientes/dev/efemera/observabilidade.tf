@@ -1,4 +1,4 @@
-# Prometheus e Grafana no ECS (RNF-021).
+# Prometheus e Grafana no ECS (RNF-017).
 #
 # Ficam na camada EFÊMERA, não na persistente: são duas tarefas Fargate
 # e é a efêmera que sobe e desce com a sessão de trabalho. O histórico
@@ -8,8 +8,8 @@
 #
 # ## Como o Prometheus acha os serviços
 #
-# Por DNS do Cloud Map, não pelo ALB. Raspar `/api/lei/metricas` pelo
-# ALB pareceria mais simples e estaria errado: o LEI roda com 2 tarefas,
+# Por DNS do Cloud Map, não pelo ALB. Raspar `/api/agd/metricas` pelo
+# ALB pareceria mais simples e estaria errado: o AGD roda com 2 tarefas,
 # o ALB sorteia uma a cada chamada, e as séries sairiam de instâncias
 # diferentes a cada raspagem — o contador cairia e subiria sem nada ter
 # acontecido. O `dns_sd_configs` resolve o nome e recebe **todos** os
@@ -59,7 +59,7 @@ locals {
   # não da aplicação: posto nos dois lados, o Prometheus renomeia o da
   # aplicação para `exported_servico` (ver infra/observabilidade).
   alvos_prometheus = join("\n", [
-    for nome, cfg in local.servicos : <<-ALVO
+    for nome, cfg in local.com_http : <<-ALVO
       - job_name: ${nome}
         metrics_path: /metricas
         dns_sd_configs:

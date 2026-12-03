@@ -8,9 +8,9 @@
  *
  * Já aconteceu três vezes:
  *
- *   zod no HAB                  pegou no CI, na etapa que sobe a imagem
+ *   zod num dos serviços        pegou no CI, na etapa que sobe a imagem
  *   jsonwebtoken no shared      idem, e derrubou quatro imagens de uma vez
- *                               (cat, cau, vis, not -- justamente os que
+ *                               (ava, pag, ass, not -- justamente os que
  *                               não declaravam o pacote por conta própria)
  *
  * Nas três o `npm test` passou. É um erro que só a imagem revela, e
@@ -45,8 +45,13 @@ function importados(arquivo) {
   const texto = readFileSync(arquivo, 'utf8');
   const achados = new Set();
 
-  // `import ... from 'x'` e `import('x')`
-  for (const m of texto.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+  // `import ... from 'x'` e `import('x')`.
+  //
+  // O `(?<![.\w])` existe porque sem ele `Buffer.from('6ba7b811-...')`
+  // casava, e o UUID virava "pacote sem declaração": o lint reprovava
+  // código correto. Chamada de método tem ponto antes do nome, e
+  // importação nunca tem.
+  for (const m of texto.matchAll(/(?<![.\w])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
     const alvo = m[1];
     // relativo não é pacote
     if (alvo.startsWith('.') || alvo.startsWith('/')) continue;

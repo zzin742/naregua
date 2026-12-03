@@ -2,23 +2,37 @@
   "uid": "naregua-rnf",
   "title": "Na Régua — requisitos não funcionais",
   "description": "Cada painel aponta para o requisito que mede. O limiar desenhado é o número do requisito, não um valor escolhido para o gráfico ficar bonito.",
-  "tags": ["naregua", "rnf"],
+  "tags": [
+    "naregua",
+    "rnf"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "refresh": "30s",
-  "time": { "from": "now-1h", "to": "now" },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
   "panels": [
     {
       "id": 1,
       "type": "timeseries",
-      "title": "RNF-001 — P95 do registro de lance (limite 300 ms)",
-      "description": "O histograma tem fronteira em 0,3 s de propósito: sem ela o quantil perto do limite sairia de interpolação entre 0,25 e 0,5.",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "RNF-001 — P95 do agendamento (limite 400 ms)",
+      "description": "O histograma tem fronteira em 0,4 s de propósito: sem ela o quantil perto do limite sairia de interpolação entre 0,3 e 0,5.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_requisicao_duracao_segundos_bucket{servico=\"lei\",rota=\"/leiloes/:id/lances\",metodo=\"POST\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_requisicao_duracao_segundos_bucket{servico=\"agd\",rota=\"/agendamentos\",metodo=\"POST\"}[5m])))",
           "legendFormat": "P95"
         }
       ],
@@ -29,12 +43,20 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "red", "value": 0.3 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.4
+              }
             ]
           },
           "custom": {
-            "thresholdsStyle": { "mode": "line" }
+            "thresholdsStyle": {
+              "mode": "line"
+            }
           }
         },
         "overrides": []
@@ -43,13 +65,21 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "RNF-002 — P95 da busca no catálogo (limite 500 ms)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "RNF-003 — P95 da consulta de horários livres (limite 300 ms)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_requisicao_duracao_segundos_bucket{servico=\"cat\",rota=\"/equipamentos\",metodo=\"GET\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_requisicao_duracao_segundos_bucket{servico=\"agd\",rota=\"/barbeiros/:id/livres\",metodo=\"GET\"}[5m])))",
           "legendFormat": "P95"
         }
       ],
@@ -60,11 +90,55 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "red", "value": 0.5 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.3
+              }
             ]
           },
-          "custom": { "thresholdsStyle": { "mode": "line" } }
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "description": "É a rota mais chamada da tela do cliente: cada troca de dia ou de barbeiro bate aqui. Fronteira em 0,3 s para o quantil não ser interpolado."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "RNF-002 — agendamentos por segundo, por status (meta > 30 RPS)",
+      "description": "Separado por status de propósito. O requisito diz que recusa por regra de negócio NÃO conta como falha: o 409 aqui é a constraint funcionando, e é o que se espera ver subir sob disputa. Falha é 5xx, no painel ao lado.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(http_requisicao_duracao_segundos_count{servico=\"agd\",rota=\"/agendamentos\",metodo=\"POST\"}[1m]))",
+          "legendFormat": "HTTP {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line"
+          }
         },
         "overrides": []
       }
@@ -72,10 +146,18 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "RNF-007b — idade da pendência mais antiga da outbox (limite 5 min)",
+      "title": "RNF-018 — idade da pendência mais antiga da outbox (limite 5 min)",
       "description": "Mede o atraso entre o commit e a publicação. Contagem de pendentes não serviria: mil eventos de um segundo atrás estão saudáveis, um evento de dez minutos não.",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -90,11 +172,21 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "red", "value": 300 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 300
+              }
             ]
           },
-          "custom": { "thresholdsStyle": { "mode": "line" } }
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
         },
         "overrides": []
       }
@@ -102,10 +194,18 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "RNF-006 — serviços no ar",
+      "title": "Serviços no ar",
       "description": "`up` vem do Prometheus, não da aplicação: um serviço caído não exporta métrica nenhuma, e é exatamente aí que a medida precisa existir.",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -117,7 +217,11 @@
         "defaults": {
           "min": 0,
           "max": 1,
-          "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "fillOpacity": 10 }
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 10
+          }
         },
         "overrides": []
       }
@@ -126,8 +230,16 @@
       "id": 5,
       "type": "timeseries",
       "title": "Requisições por segundo, por serviço",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -135,15 +247,29 @@
           "legendFormat": "{{servico}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      }
     },
     {
       "id": 6,
       "type": "timeseries",
       "title": "Erros 5xx por segundo",
-      "description": "Só 5xx. O 409 de lance abaixo do atual é regra de negócio funcionando — o RNF-004 diz, com todas as letras, que rejeição por regra não conta como falha.",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Só 5xx. O 409 de horário ocupado é regra de negócio funcionando — o RNF-002 diz, com todas as letras, que recusa por regra não conta como falha. É no painel do RNF-002 que ele aparece, separado por status.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -151,15 +277,29 @@
           "legendFormat": "{{servico}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      }
     },
     {
       "id": 7,
       "type": "timeseries",
       "title": "Atraso do laço de eventos (P99)",
       "description": "Denuncia o serviço lento sem nenhuma rota lenta: trabalho síncrono segurando o Node. Sem isto, a investigação começaria pelo banco.",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -167,7 +307,13 @@
           "legendFormat": "{{servico}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      }
     }
   ]
 }

@@ -23,26 +23,33 @@ assinar() {      # $1 = tópico, $2 = fila
   echo "  $1 -> $2"
 }
 
-for t in conta-criada midia-enviada midia-convertida lance-superado leilao-encerrado \
-         leilao-liquidar caucao-mudou; do
+for t in conta-criada agendamento-criado agendamento-cancelado \
+         atendimento-concluido expediente-mudou membro-aceito \
+         pagamento-confirmado; do
   criar_topico "$t"
 done
-for f in habilitacao-verificar midia-upload-concluido midia-converter \
-         catalogo-atualizar-midia notificacao-enviar caucao-liquidar \
-         leilao-espelhar-caucao; do
+for f in bar-conta-criada agd-espelhar-expediente \
+         not-agendamento-criado not-agendamento-cancelado \
+         not-atendimento-concluido \
+         ass-descontar-uso ass-devolver-uso ava-liberar-avaliacao \
+         cat-espelhar-membro; do
   criar_fila "$f"
 done
 
 echo "assinaturas:"
-assinar conta-criada      habilitacao-verificar
-assinar midia-enviada     midia-converter
-assinar midia-convertida  catalogo-atualizar-midia
-assinar lance-superado    notificacao-enviar
-assinar leilao-encerrado  notificacao-enviar
-assinar leilao-liquidar   caucao-liquidar
-assinar caucao-mudou      leilao-espelhar-caucao
-# midia-upload-concluido não assina tópico: ela recebe a notificação do S3
-# direto, porque o S3 não entrega a contêiner (doc 05, §3.5)
+assinar conta-criada           bar-conta-criada
+assinar expediente-mudou       agd-espelhar-expediente
+# Uma fila por evento: o NOT tem um consumidor por tipo, e numa fila
+# unica eles aplicariam o tratador errado. Ver a camada persistente.
+assinar agendamento-criado     not-agendamento-criado
+assinar agendamento-cancelado  not-agendamento-cancelado
+assinar atendimento-concluido  not-atendimento-concluido
+# O ASS desconta no agendamento e devolve no cancelamento -- nao na
+# conclusao. Ver o comentario na camada persistente.
+assinar agendamento-criado     ass-descontar-uso
+assinar agendamento-cancelado  ass-devolver-uso
+assinar atendimento-concluido  ava-liberar-avaliacao
+assinar membro-aceito          cat-espelhar-membro
 
-awslocal s3 mb s3://naregua-midia >/dev/null 2>&1 || true
+awslocal s3 mb s3://naregua-fotos >/dev/null 2>&1 || true
 echo "mensageria local pronta"

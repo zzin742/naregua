@@ -1,16 +1,20 @@
 import express from 'express';
 import { z } from 'zod';
 import {
-  AUDIENCIA_SESSAO, criarMetricas, idadeDaPendenciaMaisAntiga,
+  AUDIENCIA_SESSAO, criarConsumidor, criarMetricas, idadeDaPendenciaMaisAntiga,
   tirarPrefixo, verificar, SemConexao,
 } from '@naregua/shared';
 import {
   agendar, cancelar, concluir, marcarFalta,
   agendaDoDia, meusAgendamentos, horariosLivres, AgendamentoRecusado,
 } from './agendamentos.js';
+import { tratarExpedienteMudou } from './espelhos.js';
 import { pool } from './db.js';
 
 const SEGREDO = process.env.JWT_SEGREDO ?? 'segredo-de-desenvolvimento';
+const URL_BASE = process.env.AWS_ENDPOINT ?? 'http://localhost:4566';
+const URL_FILA_EXPEDIENTE = process.env.URL_FILA_EXPEDIENTE_MUDOU
+  ?? `${URL_BASE}/000000000000/agd-espelhar-expediente`;
 
 export const app = express();
 app.use(tirarPrefixo('agd'));
@@ -138,6 +142,9 @@ app.use((erro, _req, res, _next) => {
       nao_e_seu: 403,
       nao_encontrado: 404,
       horario_ocupado: 409,
+      // 503: congestionamento, não recusa de negócio. O cliente deve tentar
+      // de novo, e o horário pode muito bem estar livre.
+      servico_ocupado: 503,
     };
     const status = porCodigo[erro.codigo] ?? 422;
     return res.status(status).json({ codigo: erro.codigo, mensagem: erro.message });
@@ -152,7 +159,25 @@ app.use((erro, _req, res, _next) => {
   res.status(500).json({ codigo: 'erro_interno' });
 });
 
+// ── Consumidor de fila ────────────────────────────────────────────────
+//
+// A metade que faltava da T-009. `espelhos.js` existia, testado, e
+// NINGUÉM o chamava em produção: o CAT publicava `expediente_mudou`, a
+// mensagem chegava em `agd-espelhar-expediente` e ficava lá. Sem espelho,
+// `agendar()` recusa todo horário como fora do expediente -- e os testes
+// do agendamento passavam porque escreviam no espelho direto.
+//
+// Função pronta e não ligada não aparece em teste de unidade nenhum. É o
+// mesmo tipo de furo da emenda de nomes do payload.
+const consumidorExpediente = criarConsumidor({
+  urlFila: URL_FILA_EXPEDIENTE,
+  tratar: tratarExpedienteMudou(),
+});
+
 if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   const porta = Number(process.env.PORTA ?? 3004);
   app.listen(porta, () => console.log(`agd ouvindo em :${porta}`));
+  consumidorExpediente.iniciar();
 }
+
+export { consumidorExpediente };

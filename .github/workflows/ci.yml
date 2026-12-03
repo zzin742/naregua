@@ -26,7 +26,7 @@ jobs:
       # Importação sem declaração passa no `npm test` -- o npm iça do
       # workspace vizinho -- e quebra só na imagem, onde o
       # `npm ci --workspace <x>` instala apenas o declarado. Já custou
-      # dois CIs vermelhos (zod no HAB, jsonwebtoken no shared, este
+      # dois CIs vermelhos (zod num serviço, jsonwebtoken no shared, este
       # derrubando quatro imagens de uma vez). Aqui custa um segundo.
       - run: node testes/dependencias-declaradas.mjs
 
@@ -36,20 +36,24 @@ jobs:
     strategy:
       fail-fast: false   # um serviço quebrado não esconde o estado dos outros
       matrix:
-        servico: [auth, agd]
+        # Os seis serviços implementados. BAR e CAT entram com o código.
+        servico: [auth, bar, cat, agd, ass, ava, pag, not]
     steps:
       - uses: actions/checkout@v4
 
       - name: Construir
+        # Um Dockerfile só, na raiz, parametrizado por SERVICO. O contexto
+        # é a raiz porque a imagem precisa de packages/shared e de db/.
         run: |
           docker build --build-arg SERVICO=${{ matrix.servico }} \
-            -f services/${{ matrix.servico }}/Dockerfile \
+            -f Dockerfile \
             -t naregua/${{ matrix.servico }}:ci .
 
-      - name: Provar que a imagem RODA
+      - name: Provar que a imagem RODA (HTTP)
         # Build que passa não prova que o container sobe. O primeiro
         # Dockerfile compilava e quebrava no start, porque ARG não existe
         # em tempo de execução e o CMD procurava um caminho vazio.
+        if: matrix.servico != 'not'
         run: |
           docker run -d --name prova-${{ matrix.servico }} \
             -e PORTA=3000 -p 3000:3000 \
@@ -61,6 +65,33 @@ jobs:
           echo "::error::container não respondeu em /saude"
           docker logs prova-${{ matrix.servico }}
           exit 1
+
+      - name: Provar que a imagem RODA (worker)
+        # O NOT não expõe HTTP: só consome filas, de propósito (ADR-004 — o
+        # provedor de e-mail fora do ar não pode derrubar o agendamento).
+        # Então a prova é outra: ele tem de chegar a "aguardando eventos" e
+        # CONTINUAR de pé sem SQS alcançável. Se o erro de rede matasse o
+        # processo, o ECS entraria em laço de reinício em produção.
+        if: matrix.servico == 'not'
+        run: |
+          docker run -d --name prova-not naregua/not:ci
+          for i in $(seq 1 20); do
+            if docker logs prova-not 2>&1 | grep -q 'aguardando eventos'; then
+              encontrou=1; break
+            fi
+            sleep 2
+          done
+          if [ "${encontrou:-0}" != 1 ]; then
+            echo "::error::o NOT não chegou a 'aguardando eventos'"
+            docker logs prova-not; exit 1
+          fi
+          # Sobreviveu ao start. Agora tem de sobreviver à fila ausente.
+          sleep 15
+          if [ "$(docker inspect -f '{{.State.Running}}' prova-not)" != true ]; then
+            echo "::error::o NOT morreu sem SQS em vez de seguir tentando"
+            docker logs prova-not; exit 1
+          fi
+          echo "o NOT subiu e seguiu de pé sem SQS"
 
   terraform:
     name: Terraform
@@ -99,7 +130,7 @@ jobs:
       - name: Esperar as filas e tópicos
         run: |
           for i in $(seq 1 40); do
-            if docker exec naregua-localstack-1 awslocal s3 ls 2>/dev/null | grep -q naregua-midia; then
+            if docker exec naregua-localstack-1 awslocal s3 ls 2>/dev/null | grep -q naregua-fotos; then
               echo "mensageria pronta"; exit 0
             fi
             sleep 5
@@ -111,36 +142,32 @@ jobs:
 
       - name: Provar que o teste pega constraint ausente
         # Um teste que não falha quando a regra some não prova nada.
-        # Este passo derruba o EXCLUDE e exige que o teste acuse.
+        # Este passo derruba a constraint CENTRAL do produto — a que
+        # impede duas marcações na mesma cadeira — e exige que o teste
+        # acuse. Se ele passar sem ela, o teste é decorativo.
         run: |
           docker exec -i naregua-postgres-1 psql -U naregua -q \
-            -d naregua_vis -c "ALTER TABLE visita DROP CONSTRAINT visita_sem_sobreposicao;"
+            -d naregua_agd -c "ALTER TABLE agendamento DROP CONSTRAINT cadeira_ocupada_uma_vez;"
           if docker exec -i naregua-postgres-1 psql -U naregua -v ON_ERROR_STOP=1 \
                -q -d postgres < db/testes/constraints.test.sql; then
             echo "::error::o teste PASSOU sem a constraint — ele não está provando nada"
             exit 1
           fi
           echo "ok: o teste acusou a ausência da constraint"
-          docker exec -i naregua-postgres-1 psql -U naregua -q -d naregua_vis \
-            -c "ALTER TABLE visita ADD CONSTRAINT visita_sem_sobreposicao
-                EXCLUDE USING gist (id_equipamento WITH =, periodo WITH &&)
-                WHERE (status = 'agendada');"
+          docker exec -i naregua-postgres-1 psql -U naregua -q -d naregua_agd \
+            -c "ALTER TABLE agendamento ADD CONSTRAINT cadeira_ocupada_uma_vez
+                EXCLUDE USING gist (
+                  id_barbeiro WITH =,
+                  tsrange((dia + comeca_em), (dia + termina_em), '[)') WITH &&
+                ) WHERE (status IN ('agendado', 'concluido'));"
 
       - run: npm ci
       - name: Testes dos serviços
         run: npm test
 
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - name: Preparar o worker de mídia para a cobertura
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          python -m venv services/mid/.venv
-          services/mid/.venv/bin/pip install -q pytest coverage
-
-      - name: Cobertura global (RNF-020) e bloqueio (RNF-023)
+      - name: Cobertura global (RNF-014) e bloqueio (RNF-015)
         # O script sai com 1 abaixo de 60%, e isso reprova o job — que é
-        # o que o RNF-023 pede. Gerar relatório não implementa bloqueio.
+        # o que o RNF-015 pede. Gerar relatório não implementa bloqueio.
         run: bash db/testes/cobertura.sh
 
       - uses: actions/upload-artifact@v4

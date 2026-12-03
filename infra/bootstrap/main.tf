@@ -2,7 +2,7 @@
 #
 # Resolve o ovo e a galinha: o backend remoto precisa existir antes do
 # primeiro `init` das outras camadas. Criar o bucket pela CLI abriria
-# exceção ao RNF-022 ("zero recursos criados manualmente"), então aqui é
+# exceção ao RNF-016 ("zero recursos criados manualmente"), então aqui é
 # Terraform também — só que com state local.
 #
 # O state desta camada tem poucos recursos e nenhum segredo, então

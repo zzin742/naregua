@@ -1,5 +1,9 @@
-# Imagem dos serviços Node. A mesma receita vale para os oito — muda só o
-# diretório copiado, passado em SERVICO.
+# Imagem dos serviços Node — UMA receita para os oito.
+#
+# Muda só o diretório copiado, passado em SERVICO. Havia uma cópia idêntica
+# em cada services/<sigla>/Dockerfile: seis arquivos com o mesmo conteúdo,
+# que divergem na primeira correção aplicada a um só. O build passa
+# `--build-arg SERVICO=<sigla>` com o contexto na raiz, como já fazia.
 FROM node:22-alpine
 WORKDIR /app
 ARG SERVICO

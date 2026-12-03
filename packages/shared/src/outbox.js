@@ -1,17 +1,17 @@
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 
 /**
- * Publicador da outbox, reusado por AUTH, CAT, LEI e MID (MER §4.10).
+ * Publicador da outbox, reusado por AUTH, BAR, CAT, AGD e ASS.
  *
  * O que ele garante — e o que **não** garante:
  *
- * - **RNF-007b, do commit até a publicação:** o evento foi gravado na mesma
+ * - **RNF-005, do commit até a publicação:** o evento foi gravado na mesma
  *   transação do dado de domínio. Se o processo cair antes de publicar, a
  *   linha continua com `publicado_em` nulo e sai na próxima rodada.
  * - **Entrega ao menos uma vez, nunca exatamente uma.** Se a publicação
  *   funcionar e a marcação falhar, o evento sai de novo. O consumidor
  *   precisa deduplicar pelo `id_evento`, que é a PK da outbox.
- * - **RNF-007c, da publicação até o consumo, não é problema daqui.** Depois
+ * - **RNF-006, da publicação até o consumo, não é problema daqui.** Depois
  *   que o SNS confirma, este código considera entregue. Quem segura dali em
  *   diante é a fila na camada persistente (ADR-010).
  */
@@ -90,7 +90,7 @@ export function criarPublicador({ pool, topicos, cliente, lote = 50 }) {
 /**
  * Idade da pendência mais antiga, em segundos.
  *
- * Alimenta o painel do RNF-007c: a idade é medida de `pendente_desde`, que
+ * Alimenta o painel do RNF-018: a idade é medida de `pendente_desde`, que
  * o evento carrega desde a outbox, e não da métrica da DLQ — lá o relógio
  * reinicia na transferência (arquitetura, §3.4).
  */

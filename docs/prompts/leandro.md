@@ -2,9 +2,29 @@ Você vai implementar a minha frente de um Projeto Experimental da faculdade (AD
 
 Meu nome é Leandro. Minha frente é **"Eventos e borda"** — os serviços `not`, `ava` e `pag`, mais a ligação das telas com os serviços.
 
+## O repositório
+
+```
+https://github.com/zzin742/naregua
+```
+
+A minha branch já existe: **`frente/eventos-leandro`**.
+
+```bash
+gh auth login          # GitHub.com → HTTPS → Login with a web browser
+git clone https://github.com/zzin742/naregua.git
+cd naregua
+git checkout frente/eventos-leandro
+```
+
+Se o `gh auth login` pedir token, **tem de ser um token classic com escopo
+`repo`**. Token fine-grained não funciona: ele só alcança repositórios da conta
+que o criou, e este repositório é do José. **Nunca escreva o token em arquivo
+do repositório nem em mensagem de commit.**
+
 ## Antes de escrever qualquer código
 
-Clone o repositório e leia, nesta ordem:
+Leia, nesta ordem:
 
 1. `README.md` — o problema e a arquitetura
 2. `docs/divisao-do-trabalho.md` — a minha frente está detalhada lá
