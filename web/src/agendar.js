@@ -59,6 +59,15 @@ function marcarPronto(id, pronto) {
 const dinheiro = (centavos) =>
   (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+/**
+ * AAAA-MM-DD vira DD/MM/AAAA, sem passar por `Date`.
+ *
+ * `new Date('2026-12-03')` é lido como meia-noite em UTC e, no fuso de
+ * São Paulo, volta como 02/12 — a data do agendamento apareceria um dia
+ * antes na tela. Cortar o texto não tem esse problema.
+ */
+const emPtBr = (iso) => iso.slice(0, 10).split('-').reverse().join('/');
+
 const servicoEscolhido = () => estado.servicos.find((s) => s.id === $('servico').value);
 const barbeiroEscolhido = () => estado.barbeiros.find((b) => b.id === $('barbeiro').value);
 
@@ -237,7 +246,7 @@ function escolherHorario(hora) {
 
   $('resumo').className = pronto ? '' : 'vazio';
   $('resumo').textContent = pronto
-    ? `${servico.nome} com ${barbeiro.nome}, ${$('dia').value} às ${hora} — ${dinheiro(servico.precoCentavos)}`
+    ? `${servico.nome} com ${barbeiro.nome}, ${emPtBr($('dia').value)} às ${hora} — ${dinheiro(servico.precoCentavos)}`
     : 'Nenhum horário escolhido.';
 }
 
