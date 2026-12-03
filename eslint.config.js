@@ -13,6 +13,7 @@ const globaisNode = {
 const globaisNavegador = {
   window: 'readonly', document: 'readonly', fetch: 'readonly',
   localStorage: 'readonly', console: 'readonly',
+  URLSearchParams: 'readonly',
   setTimeout: 'readonly', clearTimeout: 'readonly',
   setInterval: 'readonly', clearInterval: 'readonly',
 };
