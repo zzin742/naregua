@@ -122,10 +122,11 @@ jobs:
           aws ecr get-login-password --region "$REGIAO" \
             | docker login --username AWS --password-stdin "$reg"
 
-          for s in auth hab lei; do
+          # Os serviços implementados. BAR e CAT entram quando existirem.
+          for s in auth agd ass ava pag not; do
             echo "::group::$s"
             docker build --platform linux/amd64 --build-arg SERVICO="$s" \
-              -f "services/$s/Dockerfile" \
+              -f Dockerfile \
               -t "$reg/naregua-dev/$s:$GITHUB_SHA" .
             docker push "$reg/naregua-dev/$s:$GITHUB_SHA"
             echo "::endgroup::"
@@ -199,7 +200,8 @@ jobs:
           alb=$(aws elbv2 describe-load-balancers --names "$CLUSTER-alb" \
                   --query 'LoadBalancers[0].DNSName' --output text)
           falhou=0
-          for s in auth hab lei; do
+          # O NOT não entra: é worker de fila, não tem HTTP nem rota no ALB.
+          for s in auth agd ass ava pag; do
             resposta=$(curl -s --max-time 20 "http://$alb/api/$s/saude" || true)
             if echo "$resposta" | grep -q '"ok":true'; then
               echo "ok   /api/$s/saude  ->  $resposta"

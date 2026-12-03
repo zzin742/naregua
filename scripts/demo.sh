@@ -30,7 +30,12 @@ verde() { printf '\033[32m%s\033[0m\n' "$*"; }
 erro()  { printf '\033[31m%s\033[0m\n' "$*" >&2; }
 
 pids=()
+# Ctrl+C dispara INT e EXIT: sem a guarda, a mensagem de encerramento sai
+# duas vezes e parece que algo correu mal.
+encerrando=0
 encerrar() {
+  [[ $encerrando == 1 ]] && return
+  encerrando=1
   echo
   azul '==> encerrando'
   for pid in "${pids[@]:-}"; do kill "$pid" 2>/dev/null || true; done
@@ -86,7 +91,13 @@ else
   # demonstracao do MVP nao usa SNS nem SQS -- o transporte do evento e o que
   # esta simulado pelo semeador (ver MVP.txt, secao 3). Quem precisa de fila e
   # o teste dos consumidores, e ai `npm run db:up` continua sendo o caminho.
-  docker compose up -d --wait postgres redis >/dev/null
+  if ! docker compose up -d --wait postgres redis >/dev/null 2>"$LOGS/docker.log"; then
+    erro 'O Docker respondeu, mas o Postgres nao ficou saudavel.'
+    erro "    $(tail -1 "$LOGS/docker.log")"
+    erro 'Quase sempre e o CLI do Docker travado nesta maquina. Reinicie o'
+    erro 'Docker Desktop e repita -- os dados ficam no volume e nada se perde.'
+    exit 1
+  fi
   verde '    postgres e redis saudaveis'
 fi
 

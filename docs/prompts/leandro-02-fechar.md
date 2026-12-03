@@ -51,27 +51,32 @@ Se `npm test` falhar aqui, me avise antes de continuar.
 
 ## O que falta na minha frente, em ordem
 
-### 1. Dockerfile para `not`, `ava` e `pag`
+### 1. Dockerfile para `not`, `ava` e `pag` — JÁ FEITO, não refaça
 
-Hoje só `auth` e `agd` têm `Dockerfile`, e por isso só eles entram na esteira
-de imagem do CI. Isso importa mais do que parece: **a imagem é o único lugar
-que revela importação não declarada**, porque `npm ci --workspace <x>` instala
-só o que `<x>` declara — no monorepo o `npm test` passa mesmo com a dependência
-faltando, porque outro workspace a instalou. Já aconteceu três vezes neste
-projeto.
+O José fez enquanto você estava sem crédito. Mudou de forma: em vez de um
+`Dockerfile` por serviço, existe **um só na raiz**, parametrizado por
+`SERVICO`. As seis cópias eram idênticas e divergiriam na primeira correção.
 
-Copie o padrão de `services/auth/Dockerfile`, sem inventar nada. Depois avise
-o José: a matriz de imagens em `.github/workflows/ci.yml` está em
-`[auth, agd]` e é ele quem mexe nesse arquivo.
+Fica aqui só o motivo, porque ele vale para o resto do seu trabalho: **a
+imagem é o único lugar que revela importação não declarada**, porque
+`npm ci --workspace <x>` instala só o que `<x>` declara — no monorepo o
+`npm test` passa mesmo com a dependência faltando, porque outro workspace a
+instalou. Já aconteceu três vezes neste projeto.
 
-Prova local, serviço por serviço:
+A matriz do CI agora é `[auth, agd, ass, ava, pag, not]`. Se você adicionar
+uma importação nova e esquecer o `package.json`, a esteira acusa. Para provar
+localmente, sem esperar o CI:
 
 ```bash
-docker build --build-arg SERVICO=not -f services/not/Dockerfile -t naregua/not:prova .
-docker run --rm -e PORTA=3000 -p 3000:3000 naregua/not:prova
+docker build --build-arg SERVICO=ava -f Dockerfile -t naregua/ava:prova .
+docker run --rm -e PORTA=3000 -p 3000:3000 naregua/ava:prova
 # noutro terminal:
 curl -sf localhost:3000/saude
 ```
+
+O `not` é a exceção: não tem HTTP, então a prova dele é subir, chegar a
+"aguardando eventos" e **continuar de pé sem SQS alcançável**. Está no
+`ci.yml`, no passo "Provar que a imagem RODA (worker)".
 
 ### 2. Teste da camada HTTP dos três serviços
 
@@ -147,7 +152,7 @@ Empurre e atualize o PR #1:
 
 ```bash
 git push origin frente/eventos-leandro
-gh pr comment 1 --body "Dockerfiles, testes de HTTP e fallback do catálogo"
+gh pr comment 1 --body "testes de HTTP e fallback do catalogo"
 ```
 
 No corpo do PR, responda por escrito as duas perguntas que a banca vai me

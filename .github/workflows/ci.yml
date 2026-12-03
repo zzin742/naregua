@@ -36,20 +36,24 @@ jobs:
     strategy:
       fail-fast: false   # um serviço quebrado não esconde o estado dos outros
       matrix:
-        servico: [auth, agd, ass]
+        # Os seis serviços implementados. BAR e CAT entram com o código.
+        servico: [auth, agd, ass, ava, pag, not]
     steps:
       - uses: actions/checkout@v4
 
       - name: Construir
+        # Um Dockerfile só, na raiz, parametrizado por SERVICO. O contexto
+        # é a raiz porque a imagem precisa de packages/shared e de db/.
         run: |
           docker build --build-arg SERVICO=${{ matrix.servico }} \
-            -f services/${{ matrix.servico }}/Dockerfile \
+            -f Dockerfile \
             -t naregua/${{ matrix.servico }}:ci .
 
-      - name: Provar que a imagem RODA
+      - name: Provar que a imagem RODA (HTTP)
         # Build que passa não prova que o container sobe. O primeiro
         # Dockerfile compilava e quebrava no start, porque ARG não existe
         # em tempo de execução e o CMD procurava um caminho vazio.
+        if: matrix.servico != 'not'
         run: |
           docker run -d --name prova-${{ matrix.servico }} \
             -e PORTA=3000 -p 3000:3000 \
@@ -61,6 +65,33 @@ jobs:
           echo "::error::container não respondeu em /saude"
           docker logs prova-${{ matrix.servico }}
           exit 1
+
+      - name: Provar que a imagem RODA (worker)
+        # O NOT não expõe HTTP: só consome filas, de propósito (ADR-004 — o
+        # provedor de e-mail fora do ar não pode derrubar o agendamento).
+        # Então a prova é outra: ele tem de chegar a "aguardando eventos" e
+        # CONTINUAR de pé sem SQS alcançável. Se o erro de rede matasse o
+        # processo, o ECS entraria em laço de reinício em produção.
+        if: matrix.servico == 'not'
+        run: |
+          docker run -d --name prova-not naregua/not:ci
+          for i in $(seq 1 20); do
+            if docker logs prova-not 2>&1 | grep -q 'aguardando eventos'; then
+              encontrou=1; break
+            fi
+            sleep 2
+          done
+          if [ "${encontrou:-0}" != 1 ]; then
+            echo "::error::o NOT não chegou a 'aguardando eventos'"
+            docker logs prova-not; exit 1
+          fi
+          # Sobreviveu ao start. Agora tem de sobreviver à fila ausente.
+          sleep 15
+          if [ "$(docker inspect -f '{{.State.Running}}' prova-not)" != true ]; then
+            echo "::error::o NOT morreu sem SQS em vez de seguir tentando"
+            docker logs prova-not; exit 1
+          fi
+          echo "o NOT subiu e seguiu de pé sem SQS"
 
   terraform:
     name: Terraform
