@@ -44,7 +44,7 @@ const MIGRATIONS = path.join(AQUI, 'migrations');
 //   not   notificação
 const SERVICOS = ['auth', 'bar', 'cat', 'agd', 'ass', 'ava', 'pag', 'not'];
 // Só estes publicam evento, e só eles precisam da tabela de outbox.
-// O CAU entrou quando passou a avisar o LEI da caução confirmada.
+// O ASS entrou quando passou a descontar uso do plano a cada agendamento.
 // Quem publica evento precisa da tabela `outbox`. Quem só consome, não.
 const COM_OUTBOX = new Set(['auth', 'bar', 'cat', 'agd', 'ass', 'pag']);
 

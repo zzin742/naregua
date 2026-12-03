@@ -3,8 +3,8 @@
 # Três buracos da primeira versão do desenho foram corrigidos aqui, e os
 # três impediriam o próprio sistema de funcionar (doc 05, §4.2):
 #
-#  1. sg-ecs não aceitava conexão de sg-ecs. Chamada entre serviços — o LEI
-#     consultando o CAU — seria bloqueada. Security group NÃO libera
+#  1. sg-ecs não aceitava conexão de sg-ecs. Chamada entre serviços — o AGD
+#     consultando o AUTH — seria bloqueada. Security group NÃO libera
 #     tráfego entre membros por padrão; a regra precisa referenciar o
 #     próprio grupo.
 #  2. sg-alb não tinha saída para o monitoramento, que fica atrás dele.
@@ -72,7 +72,7 @@ resource "aws_vpc_security_group_ingress_rule" "ecs_do_alb" {
   ip_protocol                  = "tcp"
 }
 
-# O buraco nº 1: sem esta regra, LEI -> CAU não passa.
+# O buraco nº 1: sem esta regra, AGD -> AUTH não passa.
 resource "aws_vpc_security_group_ingress_rule" "ecs_de_si_mesmo" {
   security_group_id            = aws_security_group.ecs.id
   referenced_security_group_id = aws_security_group.ecs.id

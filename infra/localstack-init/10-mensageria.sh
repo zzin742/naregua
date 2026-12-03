@@ -24,23 +24,32 @@ assinar() {      # $1 = tópico, $2 = fila
 }
 
 for t in conta-criada agendamento-criado agendamento-cancelado \
-         atendimento-concluido expediente-mudou pagamento-confirmado; do
+         atendimento-concluido expediente-mudou membro-aceito \
+         pagamento-confirmado; do
   criar_topico "$t"
 done
-for f in bar-conta-criada agd-espelhar-expediente notificacao-enviar \
-         ass-descontar-uso ava-liberar-avaliacao; do
+for f in bar-conta-criada agd-espelhar-expediente \
+         not-agendamento-criado not-agendamento-cancelado \
+         not-atendimento-concluido \
+         ass-descontar-uso ass-devolver-uso ava-liberar-avaliacao \
+         cat-espelhar-membro; do
   criar_fila "$f"
 done
 
 echo "assinaturas:"
 assinar conta-criada           bar-conta-criada
 assinar expediente-mudou       agd-espelhar-expediente
-assinar agendamento-criado     notificacao-enviar
-assinar agendamento-cancelado  notificacao-enviar
-assinar atendimento-concluido  notificacao-enviar
-assinar atendimento-concluido  ass-descontar-uso
+# Uma fila por evento: o NOT tem um consumidor por tipo, e numa fila
+# unica eles aplicariam o tratador errado. Ver a camada persistente.
+assinar agendamento-criado     not-agendamento-criado
+assinar agendamento-cancelado  not-agendamento-cancelado
+assinar atendimento-concluido  not-atendimento-concluido
+# O ASS desconta no agendamento e devolve no cancelamento -- nao na
+# conclusao. Ver o comentario na camada persistente.
+assinar agendamento-criado     ass-descontar-uso
+assinar agendamento-cancelado  ass-devolver-uso
 assinar atendimento-concluido  ava-liberar-avaliacao
-assinar pagamento-confirmado   notificacao-enviar
+assinar membro-aceito          cat-espelhar-membro
 
 awslocal s3 mb s3://naregua-fotos >/dev/null 2>&1 || true
 echo "mensageria local pronta"

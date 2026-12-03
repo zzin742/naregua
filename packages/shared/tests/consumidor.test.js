@@ -4,7 +4,7 @@
  * `outbox.test.js` prova o caminho feliz contra o LocalStack de verdade:
  * publica, assina, consome. O que fica de fora ali é o que acontece
  * quando algo dá errado, e é justamente onde mora a garantia do
- * RNF-007c — evento publicado e não consumido não pode se perder.
+ * RNF-006 — evento publicado e não consumido não pode se perder.
  *
  * Aqui o cliente SQS é um dublê, de propósito: os casos são "a mensagem
  * está corrompida" e "o tratamento falhou", que com um serviço de
@@ -95,7 +95,7 @@ describe('formatos de entrega', () => {
   });
 });
 
-describe('o que NÃO pode ser apagado (RNF-007c)', () => {
+describe('o que NÃO pode ser apagado (RNF-006)', () => {
   test('corpo ilegível não é apagado: vai para a DLQ', async () => {
     // Apagar aqui seria perder o evento em silêncio. Deixar na fila faz
     // ele estourar as três tentativas e cair na DLQ, que é onde um

@@ -31,21 +31,24 @@ resource "aws_ecs_task_definition" "servico" {
     name  = each.key
     image = "${data.terraform_remote_state.persistente.outputs.repositorios[each.key]}:${var.imagem_tag}"
 
-    portMappings = [{ containerPort = each.value.porta, protocol = "tcp" }]
+    # Worker não abre porta: lista vazia, e não uma porta inventada que o
+    # ALB tentaria alcançar.
+    portMappings = each.value.http ? [{ containerPort = each.value.porta, protocol = "tcp" }] : []
 
-    environment = concat([
-      { name = "PORTA", value = tostring(each.value.porta) },
-      { name = "PGHOST", value = aws_db_instance.principal.address },
-      { name = "PGDATABASE", value = "naregua_${each.key}" },
-      { name = "PGUSER", value = "naregua" },
-      { name = "REDIS_HOST", value = aws_elasticache_cluster.principal.cache_nodes[0].address },
-      { name = "AWS_REGION", value = var.regiao },
-      { name = "NODE_ENV", value = "production" },
-      # O RDS recusa conexão em claro. A recusa chega como
-      # `no pg_hba.conf entry for host ..., no encryption`, que parece
-      # erro de senha — o Postgres local, sem TLS, escondeu isso até a
-      # primeira subida (shared/banco.js).
-      { name = "PGSSL", value = "exigir" },
+    environment = concat(
+      each.value.http ? [{ name = "PORTA", value = tostring(each.value.porta) }] : [],
+      [
+        { name = "PGHOST", value = aws_db_instance.principal.address },
+        { name = "PGDATABASE", value = "naregua_${each.key}" },
+        { name = "PGUSER", value = "naregua" },
+        { name = "REDIS_HOST", value = aws_elasticache_cluster.principal.cache_nodes[0].address },
+        { name = "AWS_REGION", value = var.regiao },
+        { name = "NODE_ENV", value = "production" },
+        # O RDS recusa conexão em claro. A recusa chega como
+        # `no pg_hba.conf entry for host ..., no encryption`, que parece
+        # erro de senha — o Postgres local, sem TLS, escondeu isso até a
+        # primeira subida (shared/banco.js).
+        { name = "PGSSL", value = "exigir" },
       ],
       # Filas e tópicos que cada serviço consome ou publica.
       #
@@ -70,13 +73,19 @@ resource "aws_ecs_task_definition" "servico" {
       }
     }
 
-    healthCheck = {
+    # Sem health check para o worker: ele não tem `/saude` para perguntar,
+    # e inventar um comando que sempre passa seria pior que não ter --
+    # daria "saudável" com o consumidor morto. O ECS reinicia a tarefa
+    # quando o processo sai, e é essa a garantia que resta. O que prova
+    # que ele está consumindo é a métrica da outbox (RNF-018), não um
+    # health check.
+    healthCheck = each.value.http ? {
       command     = ["CMD-SHELL", "node -e \"fetch('http://localhost:${each.value.porta}/saude').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval    = 30
       timeout     = 5
       retries     = 3
       startPeriod = 20
-    }
+    } : null
   }])
 }
 
@@ -122,7 +131,7 @@ resource "aws_ecs_service" "servico" {
   }
 
   dynamic "load_balancer" {
-    for_each = var.sessao_ativa ? [1] : []
+    for_each = var.sessao_ativa && each.value.http ? [1] : []
     content {
       target_group_arn = aws_lb_target_group.servico[each.key].arn
       container_name   = each.key
@@ -142,7 +151,7 @@ resource "aws_lb" "principal" {
 }
 
 resource "aws_lb_target_group" "servico" {
-  for_each    = local.servicos
+  for_each    = local.com_http
   name        = "${local.nome}-${each.key}"
   port        = each.value.porta
   protocol    = "HTTP"
@@ -174,12 +183,12 @@ resource "aws_lb_listener" "https" {
 }
 
 resource "aws_lb_listener_rule" "servico" {
-  for_each     = local.servicos
+  for_each     = local.com_http
   listener_arn = aws_lb_listener.https.arn
   # Começa em 10 para deixar as primeiras prioridades livres: o Grafana
   # usa a 1 (observabilidade.tf), e prioridade repetida faz o apply
   # falhar.
-  priority = index(keys(local.servicos), each.key) + 10
+  priority = index(keys(local.com_http), each.key) + 10
 
   action {
     type             = "forward"
@@ -244,8 +253,9 @@ resource "aws_cloudfront_distribution" "principal" {
     viewer_protocol_policy = "https-only"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]
-    # Sem cache nas rotas dinâmicas: servir lance velho seria pior que
-    # não ter cache nenhum.
+    # Sem cache nas rotas dinâmicas: servir lista de horários velha
+    # seria pior que não ter cache nenhum -- o cliente marcaria um
+    # horário que já foi tomado e levaria 409 na cara.
     cache_policy_id          = data.aws_cloudfront_cache_policy.sem_cache[0].id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.tudo_menos_host[0].id
   }

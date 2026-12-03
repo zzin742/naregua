@@ -64,7 +64,7 @@ Cada nível responde a uma pergunta diferente, e o erro comum é misturá-las:
 ┌─ Navegador ────────────────────────────────────────────────┐
 │  ┌──────────────────┐        ┌──────────────────┐          │
 │  │ App do cliente   │        │ Painel da        │          │
-│  │ React / Vite     │        │ barbearia        │          │
+│  │ JavaScript/Vite  │        │ barbearia        │          │
 │  └────────┬─────────┘        └────────┬─────────┘          │
 └───────────┼───────────────────────────┼────────────────────┘
             └──────────────┬────────────┘
@@ -98,8 +98,8 @@ Cada nível responde a uma pergunta diferente, e o erro comum é misturá-las:
 
 | Contêiner | Tecnologia | Responsabilidade |
 |---|---|---|
-| App do cliente | React, Vite | Busca barbearia, mostra horários, marca |
-| Painel da barbearia | React, Vite | Agenda, equipe, serviços, planos, relatório |
+| App do cliente | JavaScript, Vite | Busca barbearia, mostra horários, marca |
+| Painel da barbearia | JavaScript, Vite | Agenda, equipe, serviços, planos, relatório |
 | AUTH | Node + Express | Conta, sessão, token |
 | BAR | Node + Express | Barbearia, horário, membros |
 | CAT | Node + Express | Serviços, barbeiros, expediente, bloqueios |
@@ -108,6 +108,20 @@ Cada nível responde a uma pergunta diferente, e o erro comum é misturá-las:
 | AVA | Node + Express | Avaliações |
 | PAG | Node + Express | Pagamento da plataforma |
 | NOT | Node, **só consumidor** | Notificação. Não expõe rota de negócio |
+
+> **O que está construído, em 02/12/2026.** Seis dos oito serviços
+> existem: `auth`, `agd`, `ass`, `ava`, `pag` e `not`. Faltam `bar` e
+> `cat`.
+>
+> Os dois contêineres de interface são **hoje um só**: uma aplicação
+> Vite com três páginas — `index.html` (barbearia e avaliações),
+> `agendar.html` (o cliente marca) e `painel.html` (a barbearia atende).
+> Separar em dois aplicativos é o desenho de produção, porque cliente e
+> barbearia têm públicos e ciclos de publicação diferentes; enquanto o
+> MVP cabe em três páginas, dois projetos seriam duas esteiras para
+> manter sem ganho nenhum. O diagrama acima descreve o alvo, e esta nota
+> descreve o presente — é melhor dizer qual é qual do que deixar quem lê
+> descobrir sozinho.
 | RDS PostgreSQL | PostgreSQL 16 | Oito bancos lógicos, um usuário por serviço |
 | ElastiCache | Redis | Cache de leitura |
 | SNS + SQS | AWS | Transporte dos eventos |

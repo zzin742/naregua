@@ -15,7 +15,7 @@ import pg from 'pg';
 
 // O driver devolve BIGINT como string, para não perder precisão acima de
 // 2^53. Aqui isso atrapalha mais do que protege: `sequencia` é um
-// contador por leilão que nunca chega perto disso, e string quebra tanto
+// contador por agregado que nunca chega perto disso, e string quebra tanto
 // a soma ('1' + 1 = '11') quanto a comparação que o cliente faz para
 // descartar mensagem atrasada ('10' < '9' é verdadeiro).
 pg.types.setTypeParser(20, Number); // 20 = int8 / BIGINT
@@ -63,32 +63,32 @@ function tls() {
  * Com o limite, a mesma situação vira `canceling statement due to lock
  * timeout`: um erro, com nome, no arquivo certo.
  *
- * Vale para o lance também, e não só para o teste. O RNF-001 dá 300 ms
- * ao registro de lance; uma requisição presa num `FOR UPDATE` por 30 s
+ * Vale para o agendamento também, e não só para o teste. O RNF-001 dá
+ * 400 ms ao agendamento; uma requisição presa num `FOR UPDATE` por 30 s
  * já descumpriu o requisito muito antes — falhar é mais honesto que
  * segurar o cliente.
  */
 /**
- * Ordem das esperas, descoberta pelo teste de carga (T-031).
+ * Ordem das esperas, descoberta pelo teste de carga.
  *
  * Os três limites precisam crescer nesta ordem:
  *
  *     trava (5 s)  <  conexão do pool (10 s)  <  consulta (30 s)
  *
  * Estavam invertidos: a trava esperava 30 s e o pool desistia em 10 s.
- * Com 20 clientes no MESMO leilão, quem pegava a trava segurava a
+ * Com 20 clientes no MESMO barbeiro, quem pegava a trava segurava a
  * conexão por até 30 s, e quem esperava vaga no pool estourava antes —
  * então a falha aparecia como `timeout exceeded when trying to connect`,
  * que virava **HTTP 500**. O sistema quebrava no pool, longe de onde a
  * contenção realmente estava.
  *
- * Com a trava menor, quem espera demais pela linha do leilão falha
+ * Com a trava menor, quem espera demais pela linha do barbeiro falha
  * primeiro, **devolve a conexão** e a fila do pool drena. A carga é
  * descartada onde ela existe, e com código próprio em vez de erro
  * interno. Medido: 10 respostas 500 em 113.896 requisições antes,
  * nenhuma depois.
  *
- * 5 s é folgado: sob 380 RPS no mesmo leilão o P99 medido foi 202 ms.
+ * 5 s é folgado: sob 380 RPS no mesmo barbeiro o P99 medido foi 202 ms.
  * Só dispara em contenção patológica — que é quando se quer descartar.
  */
 const ESPERA_POR_TRAVA_MS = Number(process.env.PG_LOCK_TIMEOUT_MS ?? 5_000);

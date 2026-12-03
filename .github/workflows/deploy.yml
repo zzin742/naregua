@@ -122,10 +122,11 @@ jobs:
           aws ecr get-login-password --region "$REGIAO" \
             | docker login --username AWS --password-stdin "$reg"
 
-          for s in auth hab lei; do
+          # Os serviços implementados. BAR e CAT entram quando existirem.
+          for s in auth agd ass ava pag not; do
             echo "::group::$s"
             docker build --platform linux/amd64 --build-arg SERVICO="$s" \
-              -f "services/$s/Dockerfile" \
+              -f Dockerfile \
               -t "$reg/naregua-dev/$s:$GITHUB_SHA" .
             docker push "$reg/naregua-dev/$s:$GITHUB_SHA"
             echo "::endgroup::"
@@ -199,7 +200,8 @@ jobs:
           alb=$(aws elbv2 describe-load-balancers --names "$CLUSTER-alb" \
                   --query 'LoadBalancers[0].DNSName' --output text)
           falhou=0
-          for s in auth hab lei; do
+          # O NOT não entra: é worker de fila, não tem HTTP nem rota no ALB.
+          for s in auth agd ass ava pag; do
             resposta=$(curl -s --max-time 20 "http://$alb/api/$s/saude" || true)
             if echo "$resposta" | grep -q '"ok":true'; then
               echo "ok   /api/$s/saude  ->  $resposta"
@@ -215,13 +217,16 @@ jobs:
           # Uma consulta que chega ao banco é o que separa "o processo
           # subiu" de "o sistema funciona".
           #
-          # Leilão inexistente serve bem: 404 é a resposta certa e não
-          # escreve nada. Banco fora daria 500.
+          # Horários livres de um barbeiro inexistente serve bem: é rota
+          # pública, faz três SELECT no banco e não escreve nada. A
+          # resposta certa é 200 com lista vazia, porque o espelho do
+          # expediente está vazio para esse id -- e lista vazia só sai
+          # DEPOIS de a consulta responder. Banco fora daria 500.
           inexistente=00000000-0000-0000-0000-000000000000
           codigo=$(curl -s -o /tmp/r.json -w '%{http_code}' --max-time 20 \
-                     "http://$alb/api/lei/leiloes/$inexistente" || true)
-          if [ "$codigo" = "404" ]; then
-            echo "ok   consulta ao banco respondeu 404 para leilão inexistente"
+                     "http://$alb/api/agd/barbeiros/$inexistente/livres?dia=$(date -u +%F)&duracaoMin=30" || true)
+          if [ "$codigo" = "200" ] && [ "$(cat /tmp/r.json)" = "[]" ]; then
+            echo "ok   consulta ao banco respondeu 200 [] para barbeiro inexistente"
           else
             echo "::error::consulta ao banco devolveu $codigo: $(head -c 200 /tmp/r.json)"
             falhou=1

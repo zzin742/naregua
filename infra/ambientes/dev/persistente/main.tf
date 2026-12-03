@@ -5,11 +5,12 @@
 # inteira para ficar claro — AS FILAS.
 #
 # Fila na camada efêmera perderia mensagem publicada e ainda não consumida:
-# o LEI publica `leilao-liquidar`, o SNS confirma, a outbox marca
-# `publicado_em`, o CAU ainda não consumiu, e o destroy leva tudo. Na
+# o CAT publica `expediente-mudou`, o SNS confirma, a outbox marca
+# `publicado_em`, o AGD ainda não consumiu, e o destroy leva tudo. Na
 # retomada o evento não está na fila e o publicador não o reenvia, porque
-# ele só seleciona `publicado_em IS NULL`. A caução nunca seria liquidada.
-# Ver ADR-010.
+# ele só seleciona `publicado_em IS NULL`. O espelho do expediente ficaria
+# velho para sempre, e o AGD recusaria todo agendamento daquele barbeiro
+# sem nenhum erro aparecer em lugar nenhum. Ver ADR-010.
 
 terraform {
   required_version = ">= 1.6"
@@ -40,28 +41,52 @@ locals {
     # o CAT publica quando o expediente ou um bloqueio muda; o AGD mantém
     # um espelho local para decidir dentro da transação do agendamento
     "expediente-mudou",
+    # o BAR publica quando alguem aceita convite (e quando a barbearia nasce,
+    # porque o dono entra ja aceito); o CAT espelha para decidir quem edita o
+    # catalogo sem ler o banco do BAR (ADR-003)
+    "membro-aceito",
     "pagamento-confirmado",
   ]
 
+  # Uma fila por EVENTO para o NOT, e não uma `notificacao-enviar` só.
+  #
+  # O serviço monta um consumidor por tipo (`not/src/index.js`), e cada
+  # consumidor chama o seu tratador sem olhar o tipo da mensagem. Numa
+  # fila única os três consumidores disputariam as mesmas mensagens, e
+  # quem pegasse primeiro aplicaria o tratador errado -- cancelamento
+  # anunciado como agendamento confirmado.
   filas = [
-    "notificacao-enviar",
+    "not-agendamento-criado",
+    "not-agendamento-cancelado",
+    "not-atendimento-concluido",
     "agd-espelhar-expediente",
     "ass-descontar-uso",
+    "ass-devolver-uso",
     "ava-liberar-avaliacao",
     "bar-conta-criada",
+    "cat-espelhar-membro",
   ]
 
   # chave = "topico|fila", para o for_each ter identificador estável que
   # não depende de ARN gerado no apply
   assinaturas = {
-    "conta-criada|bar-conta-criada"               = ["conta-criada", "bar-conta-criada"]
-    "expediente-mudou|agd-espelhar-expediente"    = ["expediente-mudou", "agd-espelhar-expediente"]
-    "agendamento-criado|notificacao-enviar"       = ["agendamento-criado", "notificacao-enviar"]
-    "agendamento-cancelado|notificacao-enviar"    = ["agendamento-cancelado", "notificacao-enviar"]
-    "atendimento-concluido|notificacao-enviar"    = ["atendimento-concluido", "notificacao-enviar"]
-    "atendimento-concluido|ass-descontar-uso"     = ["atendimento-concluido", "ass-descontar-uso"]
+    "conta-criada|bar-conta-criada"                   = ["conta-criada", "bar-conta-criada"]
+    "expediente-mudou|agd-espelhar-expediente"        = ["expediente-mudou", "agd-espelhar-expediente"]
+    "agendamento-criado|not-agendamento-criado"       = ["agendamento-criado", "not-agendamento-criado"]
+    "agendamento-cancelado|not-agendamento-cancelado" = ["agendamento-cancelado", "not-agendamento-cancelado"]
+    "atendimento-concluido|not-atendimento-concluido" = ["atendimento-concluido", "not-atendimento-concluido"]
+    # O ASS desconta no AGENDAMENTO, nao na conclusao: o cliente que marca
+    # consome a cota na hora, senao ele marcaria o mes inteiro de graca e o
+    # desconto so apareceria depois de atendido. Estava assinado em
+    # `atendimento-concluido`, e o consumidor espera `id_agendamento` -- a
+    # fila existia e nunca receberia a mensagem que ele sabe tratar.
+    "agendamento-criado|ass-descontar-uso"        = ["agendamento-criado", "ass-descontar-uso"]
+    "agendamento-cancelado|ass-devolver-uso"      = ["agendamento-cancelado", "ass-devolver-uso"]
+    "membro-aceito|cat-espelhar-membro"           = ["membro-aceito", "cat-espelhar-membro"]
     "atendimento-concluido|ava-liberar-avaliacao" = ["atendimento-concluido", "ava-liberar-avaliacao"]
-    "pagamento-confirmado|notificacao-enviar"     = ["pagamento-confirmado", "notificacao-enviar"]
+    # `pagamento-confirmado` fica publicado e sem consumidor de propósito:
+    # o NOT não tem tratador para ele (tem três, e nenhum é de pagamento).
+    # Assinar uma fila que ninguém trata enche a DLQ sem avisar nada.
   }
 
   servicos = ["auth", "bar", "cat", "agd", "ass", "ava", "pag", "not", "web"]

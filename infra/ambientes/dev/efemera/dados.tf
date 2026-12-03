@@ -36,8 +36,8 @@ resource "aws_db_instance" "principal" {
   publicly_accessible    = false
 
   # Single-AZ é decisão de custo, com o risco declarado no doc 05, §3.3:
-  # se esta AZ cair, o leilão para, porque sem Postgres não há como
-  # confirmar lance.
+  # se esta AZ cair, o agendamento para, porque sem Postgres não há
+  # constraint para garantir a cadeira.
   multi_az = false
 
   # O estado atravessa a sessão pelo snapshot da camada persistente, não
