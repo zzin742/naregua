@@ -377,7 +377,13 @@ describe('somarMinutos', () => {
 });
 
 describe('impasse sob concorrência alta (deadlock)', () => {
-  test('nenhum cliente recebe erro cru do Postgres', async () => {
+  // Prazo próprio, maior que os 60 s do runner: este teste abre 60
+  // transações contra um pool de 10 e espera a trava de propósito, e já
+  // estourou o prazo padrão num runner carregado do GitHub -- vermelho
+  // que some ao repetir é pior que vermelho, porque ensina a ignorar o
+  // CI. Baixar o número de pedidos tiraria o impasse, que é justamente
+  // o que o teste existe para provocar.
+  test('nenhum cliente recebe erro cru do Postgres', { timeout: 180_000 }, async () => {
     // Defeito encontrado pelo Daniel: com 30 pedidos simultâneos, um deles
     // recebia `deadlock detected` em vez de recusa de negócio — e o
     // HTTP traduziria isso em 500, "erro interno", para quem só perdeu a
