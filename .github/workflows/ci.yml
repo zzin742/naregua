@@ -37,7 +37,7 @@ jobs:
       fail-fast: false   # um serviço quebrado não esconde o estado dos outros
       matrix:
         # Os seis serviços implementados. BAR e CAT entram com o código.
-        servico: [auth, agd, ass, ava, pag, not]
+        servico: [auth, bar, cat, agd, ass, ava, pag, not]
     steps:
       - uses: actions/checkout@v4
 
