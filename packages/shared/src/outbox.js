@@ -1,4 +1,5 @@
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
+import { configuracaoAws } from './aws.js';
 
 /**
  * Publicador da outbox, reusado por AUTH, BAR, CAT, AGD e ASS.
@@ -16,11 +17,9 @@ import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
  *   diante é a fila na camada persistente (ADR-010).
  */
 export function criarPublicador({ pool, topicos, cliente, lote = 50 }) {
-  const sns = cliente ?? new SNSClient({
-    region: process.env.AWS_REGION ?? 'us-east-1',
-    endpoint: process.env.AWS_ENDPOINT ?? 'http://localhost:4566',
-    credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-  });
+  // Sem AWS_ENDPOINT o SDK resolve endpoint e credencial sozinho — no
+  // ECS, pelo papel da tarefa. Ver `configuracaoAws` para o porquê.
+  const sns = cliente ?? new SNSClient(configuracaoAws());
 
   /** Publica os pendentes. Devolve o que saiu e o que falhou. */
   async function publicarPendentes() {
