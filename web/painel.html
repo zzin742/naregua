@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Na Régua — painel da barbearia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/estilo.css">
+</head>
+<body>
+  <main class="pagina">
+    <header class="topo">
+      <h1>Na <span>Régua</span></h1>
+      <p>Painel da barbearia — a mesma agenda, do outro lado do balcão</p>
+    </header>
+
+    <nav class="atalhos">
+      <a href="/agendar.html">← visão do cliente</a>
+    </nav>
+
+    <div id="aviso-catalogo" hidden class="aviso"></div>
+
+    <section class="passo" id="passo-conta" data-pronto="nao">
+      <h2><b>1</b> Entrar</h2>
+      <div id="conta-fora">
+        <div class="linha">
+          <div>
+            <label for="email">E-mail</label>
+            <input id="email" type="email" autocomplete="username">
+          </div>
+          <div>
+            <label for="senha">Senha</label>
+            <input id="senha" type="password" autocomplete="current-password">
+          </div>
+          <div style="flex:0 0 auto;align-self:end">
+            <button id="btn-entrar">Entrar</button>
+          </div>
+        </div>
+        <p id="resposta-conta"></p>
+      </div>
+      <div id="conta-dentro" hidden>
+        <ul class="lista">
+          <li>
+            <span id="quem"></span>
+            <button id="btn-sair" class="secundario">Sair</button>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="passo" id="passo-agenda" aria-disabled="true">
+      <h2><b>2</b> Agenda do dia</h2>
+      <div class="linha">
+        <div>
+          <label for="dia">Dia</label>
+          <input id="dia" type="date">
+        </div>
+        <div style="flex:0 0 auto;align-self:end">
+          <button id="btn-agenda" class="secundario">Atualizar</button>
+        </div>
+      </div>
+
+      <div class="placar-claro" id="resumo-dia" hidden>
+        <div><strong id="n-agendados">0</strong><span>na agenda</span></div>
+        <div><strong id="n-concluidos">0</strong><span>atendidos</span></div>
+        <div><strong id="n-faltas">0</strong><span>faltas</span></div>
+        <div><strong id="caixa">R$ 0,00</strong><span>fechado no dia</span></div>
+      </div>
+
+      <ul class="lista" id="agenda"></ul>
+      <p class="vazio" id="agenda-vazia">Escolha o dia e toque em atualizar.</p>
+      <p id="resposta-agenda"></p>
+    </section>
+
+    <section class="passo" id="passo-encaixe" aria-disabled="true">
+      <h2><b>3</b> Encaixe no balcão</h2>
+      <p class="vazio">
+        Cliente que chegou sem marcar. Ocupa a cadeira igual a qualquer outro —
+        passa pela mesma constraint — e não exige conta de cliente.
+      </p>
+      <div class="linha" style="margin-top:12px">
+        <div>
+          <label for="nome-encaixe">Nome</label>
+          <input id="nome-encaixe" placeholder="quem chegou">
+        </div>
+        <div>
+          <label for="barbeiro">Barbeiro</label>
+          <select id="barbeiro"></select>
+        </div>
+        <div>
+          <label for="servico">Serviço</label>
+          <select id="servico"></select>
+        </div>
+        <div style="flex:0 0 120px">
+          <label for="hora-encaixe">Hora</label>
+          <input id="hora-encaixe" type="time" step="900">
+        </div>
+        <div style="flex:0 0 auto;align-self:end">
+          <button id="btn-encaixe">Encaixar</button>
+        </div>
+      </div>
+      <p id="resposta-encaixe"></p>
+    </section>
+
+    <footer class="rodape">
+      Projeto Experimental · UniFAAT · José Henrique Teixeira Luiz (3225002),
+      Daniel de Oliveira Tavares Júnior (6325032), Leandro Duarte (6325072)
+    </footer>
+  </main>
+
+  <script type="module" src="/src/painel.js"></script>
+</body>
+</html>

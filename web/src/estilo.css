@@ -146,3 +146,31 @@ footer.rodape { margin-top: 28px; font-size: 12px; color: var(--auxiliar); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ── painel da barbearia ──────────────────────────────────────────── */
+
+nav.atalhos { margin: 14px 0 0; font-size: 13px; }
+nav.atalhos a { text-decoration: none; font-weight: 500; }
+nav.atalhos a:hover { text-decoration: underline; }
+
+.placar-claro {
+  display: flex; gap: 26px; flex-wrap: wrap;
+  margin: 4px 0 18px; padding: 14px 16px;
+  background: var(--controle); border-radius: 12px;
+}
+.placar-claro div strong { display: block; font-size: 22px; line-height: 1.2; }
+.placar-claro div span {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--auxiliar);
+}
+
+ul.lista li .acoes { display: flex; gap: 6px; align-items: center; }
+ul.lista li button.acao {
+  background: var(--controle); color: var(--texto);
+  padding: 5px 11px; font-size: 12px; font-weight: 500;
+}
+ul.lista li button.acao:hover { background: var(--linha); }
+ul.lista li .origem {
+  font-size: 11px; color: var(--auxiliar); text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

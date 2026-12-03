@@ -273,7 +273,7 @@ async function aoAgendar() {
     const marcado = await agendar(pedidoAtual(), estado.sessao.token);
     responder(
       $('resposta-agendar'),
-      `Agendado para ${marcado.dia.slice(0, 10)} às ${marcado.comeca_em.slice(0, 5)}.`,
+      `Agendado para ${emPtBr(marcado.dia)} às ${marcado.comeca_em.slice(0, 5)}.`,
     );
     marcarPronto('passo-confirmar', true);
     await recarregarMeus();
