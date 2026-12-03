@@ -1,5 +1,5 @@
 /**
- * Métricas no formato Prometheus (RNF-021).
+ * Métricas no formato Prometheus (RNF-017).
  *
  * Um registro por processo. Quem diz **qual** serviço é a configuração
  * de raspagem, não a aplicação: pondo o rótulo nos dois lados, o
@@ -16,20 +16,27 @@ import {
  * Fronteiras do histograma de duração.
  *
  * Não são as padrão da biblioteca. O `histogram_quantile` do Prometheus
- * **interpola dentro do balde**: sem uma fronteira em 0,3 s, o P95 perto
- * do limite do RNF-001 sairia de uma reta traçada entre 0,25 e 0,5 — um
- * palpite, não uma medição. Com 0,3 (RNF-001) e 0,5 (RNF-002) como
- * fronteiras, o painel compara contra o número que o requisito pede.
+ * **interpola dentro do balde**: sem uma fronteira no valor do limite, o
+ * P95 perto dele sai de uma reta traçada entre as duas fronteiras
+ * vizinhas — um palpite, não uma medição.
+ *
+ * Por isso existem 0,3 e 0,4: são os limites que o doc 02 pede.
+ * RNF-003 dá 300 ms para a consulta de horários livres; RNF-001 dá
+ * 400 ms para o agendamento. A fronteira em 0,4 faltava — vinha da lista
+ * de outro domínio, cujos limites eram 300 e 500 ms, e com ela ausente o
+ * painel do RNF-001 comparava contra um número interpolado entre 0,3 e
+ * 0,5. O painel tem de comparar contra o número que o requisito pede.
  */
-const FRONTEIRAS = [0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2.5, 5, 10];
+const FRONTEIRAS = [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 2.5, 5, 10];
 
 /**
  * Rótulo de rota a partir do padrão, nunca da URL.
  *
- * `/leiloes/7/lances` e `/leiloes/8/lances` têm de virar a mesma série
- * `/leiloes/:id/lances`. Usar `req.url` criaria uma série por leilão, e
- * o Prometheus guarda cada série separada — num leilão movimentado isso
- * derruba o próprio Prometheus antes de medir qualquer coisa.
+ * `/barbeiros/7/livres` e `/barbeiros/8/livres` têm de virar a mesma
+ * série `/barbeiros/:id/livres`. Usar `req.url` criaria uma série por
+ * barbeiro, e o Prometheus guarda cada série separada — com a carteira
+ * de barbearias crescendo isso derruba o próprio Prometheus antes de
+ * medir qualquer coisa.
  *
  * Requisição que não casou rota alguma cai em `desconhecida` pelo mesmo
  * motivo: um robô varrendo caminhos abriria uma série por tentativa.
@@ -94,7 +101,7 @@ export function criarMetricas() {
   }
 
   /**
-   * Publica a idade da pendência mais antiga da outbox (RNF-007b).
+   * Publica a idade da pendência mais antiga da outbox (RNF-018).
    *
    * É medida na hora da raspagem, e não por amostragem periódica, para
    * não guardar um número velho: o valor interessa justamente quando

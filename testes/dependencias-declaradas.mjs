@@ -8,9 +8,9 @@
  *
  * Já aconteceu três vezes:
  *
- *   zod no HAB                  pegou no CI, na etapa que sobe a imagem
+ *   zod num dos serviços        pegou no CI, na etapa que sobe a imagem
  *   jsonwebtoken no shared      idem, e derrubou quatro imagens de uma vez
- *                               (cat, cau, vis, not -- justamente os que
+ *                               (ava, pag, ass, not -- justamente os que
  *                               não declaravam o pacote por conta própria)
  *
  * Nas três o `npm test` passou. É um erro que só a imagem revela, e

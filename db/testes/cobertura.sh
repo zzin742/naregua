@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mede a cobertura global pela regra do RNF-020.
+# Mede a cobertura global pela regra do RNF-014.
 #
 # A regra é específica e não é a que a maioria das ferramentas mostra por
 # padrão: **soma das linhas cobertas ÷ soma das linhas executáveis**, de
@@ -106,11 +106,11 @@ for dir in "$RAIZ"/services/*/ "$RAIZ"/packages/*/ "$RAIZ"/web/; do
     # o caminho REAL dele (services/auth, packages/shared) faz duas
     # coisas que um rótulo inventado não fazia:
     #
-    #  - distingue `src/db.js` de auth e de lei, que é o motivo original;
+    #  - distingue `src/db.js` de auth e de agd, que é o motivo original;
     #  - deixa o caminho do arquivo compartilhado resolver sozinho. O
     #    lcov do auth cita `../../packages/shared/src/banco.js`; com o
     #    prefixo certo isso normaliza para o mesmo caminho que o lcov do
-    #    lei produz, e o agregador conta o arquivo UMA vez.
+    #    agd produz, e o agregador conta o arquivo UMA vez.
     relativo="${dir#$RAIZ/}"
     sed "s|^SF:|SF:${relativo}|" "$SAIDA/$nome.lcov" > "$SAIDA/$nome.ajustado.lcov"
     echo "    $nome"

@@ -26,7 +26,7 @@ jobs:
       # Importação sem declaração passa no `npm test` -- o npm iça do
       # workspace vizinho -- e quebra só na imagem, onde o
       # `npm ci --workspace <x>` instala apenas o declarado. Já custou
-      # dois CIs vermelhos (zod no HAB, jsonwebtoken no shared, este
+      # dois CIs vermelhos (zod num serviço, jsonwebtoken no shared, este
       # derrubando quatro imagens de uma vez). Aqui custa um segundo.
       - run: node testes/dependencias-declaradas.mjs
 
@@ -165,9 +165,9 @@ jobs:
       - name: Testes dos serviços
         run: npm test
 
-      - name: Cobertura global (RNF-020) e bloqueio (RNF-023)
+      - name: Cobertura global (RNF-014) e bloqueio (RNF-015)
         # O script sai com 1 abaixo de 60%, e isso reprova o job — que é
-        # o que o RNF-023 pede. Gerar relatório não implementa bloqueio.
+        # o que o RNF-015 pede. Gerar relatório não implementa bloqueio.
         run: bash db/testes/cobertura.sh
 
       - uses: actions/upload-artifact@v4

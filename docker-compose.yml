@@ -1,4 +1,4 @@
-# Ambiente local completo (RNF-028: contingência por Docker Compose na banca).
+# Ambiente local completo (RNF-019: contingência por Docker Compose na banca).
 #
 # LocalStack cobre S3, SNS e SQS — as três APIs da AWS que a aplicação usa.
 # O planejamento previa MinIO junto, mas ele seria redundante: o S3 do
@@ -54,7 +54,7 @@ services:
       timeout: 5s
       retries: 20
 
-  # ── Observabilidade (RNF-021) ────────────────────────────────────────
+  # ── Observabilidade (RNF-017) ────────────────────────────────────────
   #
   # Não entram no `--wait` dos testes: o CI sobe só postgres e localstack
   # por nome. Aqui eles existem para o desenvolvimento e para a defesa,

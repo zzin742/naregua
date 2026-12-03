@@ -5,11 +5,12 @@
 # inteira para ficar claro — AS FILAS.
 #
 # Fila na camada efêmera perderia mensagem publicada e ainda não consumida:
-# o LEI publica `leilao-liquidar`, o SNS confirma, a outbox marca
-# `publicado_em`, o CAU ainda não consumiu, e o destroy leva tudo. Na
+# o CAT publica `expediente-mudou`, o SNS confirma, a outbox marca
+# `publicado_em`, o AGD ainda não consumiu, e o destroy leva tudo. Na
 # retomada o evento não está na fila e o publicador não o reenvia, porque
-# ele só seleciona `publicado_em IS NULL`. A caução nunca seria liquidada.
-# Ver ADR-010.
+# ele só seleciona `publicado_em IS NULL`. O espelho do expediente ficaria
+# velho para sempre, e o AGD recusaria todo agendamento daquele barbeiro
+# sem nenhum erro aparecer em lugar nenhum. Ver ADR-010.
 
 terraform {
   required_version = ">= 1.6"

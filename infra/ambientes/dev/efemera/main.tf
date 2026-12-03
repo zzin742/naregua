@@ -22,8 +22,8 @@ provider "aws" {
 locals {
   nome = "${var.prefixo}-${var.ambiente}"
 
-  # Inventário do doc 05, §3.1. O LEI escala de 2 a 6 porque é o único que
-  # vê rajada na janela de disputa; os demais têm carga previsível.
+  # Inventário do doc 05, §3.1. O AGD é o único que vê rajada — todo mundo
+  # marca no mesmo horário de pico; os demais têm carga previsível.
   servicos = {
     auth = { porta = 3001, cpu = 256, memoria = 512, tarefas = 1 }
     bar  = { porta = 3002, cpu = 256, memoria = 512, tarefas = 1 }

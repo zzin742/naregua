@@ -244,8 +244,9 @@ resource "aws_cloudfront_distribution" "principal" {
     viewer_protocol_policy = "https-only"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]
-    # Sem cache nas rotas dinâmicas: servir lance velho seria pior que
-    # não ter cache nenhum.
+    # Sem cache nas rotas dinâmicas: servir lista de horários velha
+    # seria pior que não ter cache nenhum -- o cliente marcaria um
+    # horário que já foi tomado e levaria 409 na cara.
     cache_policy_id          = data.aws_cloudfront_cache_policy.sem_cache[0].id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.tudo_menos_host[0].id
   }

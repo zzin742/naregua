@@ -1,4 +1,4 @@
-# Raspagem das métricas dos serviços (RNF-021).
+# Raspagem das métricas dos serviços (RNF-017).
 #
 # Os serviços rodam no host (`npm start`), não em contêiner, então o
 # Prometheus os alcança por `host.docker.internal`. No compose esse nome
@@ -9,9 +9,9 @@
 # puserem, o Prometheus mantém o do alvo e renomeia o da aplicação para
 # `exported_servico` — uma coluna a mais em toda série, repetindo o que
 # já está na outra. Vindo do alvo, ele também vale para `up`, que a
-# aplicação não tem como exportar: `up{servico="lei"} == 0` é o que
-# mede a disponibilidade do RNF-006, e é justamente quando o serviço
-# está fora que ele não exporta rótulo nenhum.
+# aplicação não tem como exportar: `up{servico="agd"} == 0` é o que
+# mostra o serviço fora do ar, e é justamente quando ele está fora que
+# não exporta rótulo nenhum.
 
 global:
   scrape_interval: 15s
