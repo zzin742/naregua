@@ -12,7 +12,7 @@
  * descrevendo um expediente que o CAT já abandonou.
  */
 
-import { test, before, beforeEach, describe } from 'node:test';
+import { test, before, beforeEach, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { pool } from '../src/db.js';
@@ -51,6 +51,11 @@ const bloqueiosNoEspelho = async () => (await pool.query(
 )).rows;
 
 before(async () => { await pool.query('SELECT 1'); });
+
+// Fecha o pool no fim. Sem isto o processo fica vivo com as conexões
+// abertas, e `testes/um-por-arquivo.mjs` espera por ele antes do
+// arquivo seguinte -- a suíte parece lenta e intermitente sem motivo.
+after(async () => { await pool.end(); });
 
 beforeEach(async () => {
   await pool.query('TRUNCATE agendamento, expediente_espelho, bloqueio_espelho, espelho_versao, outbox CASCADE');
