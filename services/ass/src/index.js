@@ -12,6 +12,7 @@ import { z } from 'zod';
 import {
   AUDIENCIA_SESSAO, criarConsumidor, criarMetricas,
   idadeDaPendenciaMaisAntiga, tirarPrefixo, verificar, SemConexao,
+  ligarPublicador,
 } from '@naregua/shared';
 import {
   criarPlano, planosDaBarbearia, assinar, confirmarPagamento, cancelar,
@@ -163,4 +164,8 @@ if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   app.listen(porta, () => console.log(`ass ouvindo em :${porta}`));
   consumidorCriado.iniciar();
   consumidorCancelado.iniciar();
+
+  // Tira da outbox o que foi gravado na transação. Sem isto o padrão
+  // fica pela metade: evento gravado e nunca publicado.
+  ligarPublicador({ servico: 'ass', pool, eventos: ['assinatura_criada', 'assinatura_ativada', 'assinatura_encerrada'] });
 }

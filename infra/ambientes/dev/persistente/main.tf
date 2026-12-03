@@ -45,6 +45,13 @@ locals {
     # porque o dono entra ja aceito); o CAT espelha para decidir quem edita o
     # catalogo sem ler o banco do BAR (ADR-003)
     "membro-aceito",
+    # o ASS publica o ciclo da assinatura. NINGUÉM assina estes três ainda,
+    # e isso é deliberado: o ASS já grava os eventos na outbox, e tópico
+    # ausente faria o publicador deixá-los pendentes para sempre -- a
+    # tabela crescendo e o painel do RNF-018 alarmado sem nada errado.
+    # Publicado sem assinante é descartado pelo SNS, que é o certo aqui.
+    "assinatura-criada", "assinatura-ativada", "assinatura-encerrada",
+    # o PAG ainda não publica: está declarado para o dia em que publicar
     "pagamento-confirmado",
   ]
 

@@ -1,6 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
-import { criarMetricas, idadeDaPendenciaMaisAntiga, tirarPrefixo, SemConexao } from '@naregua/shared';
+import { criarMetricas, idadeDaPendenciaMaisAntiga, tirarPrefixo, SemConexao, ligarPublicador } from '@naregua/shared';
 import { cadastrar, autenticar, verificarToken, consultar, ErroDeRegra } from './contas.js';
 import { pool } from './db.js';
 
@@ -90,4 +90,8 @@ app.use((erro, _req, res, _next) => {
 if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   const porta = Number(process.env.PORTA ?? 3001);
   app.listen(porta, () => console.log(`auth ouvindo em :${porta}`));
+
+  // Tira da outbox o que foi gravado na transação. Sem isto o padrão
+  // fica pela metade: evento gravado e nunca publicado.
+  ligarPublicador({ servico: 'auth', pool, eventos: ['conta_criada'] });
 }

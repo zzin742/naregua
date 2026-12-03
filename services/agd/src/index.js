@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AUDIENCIA_SESSAO, criarConsumidor, criarMetricas, idadeDaPendenciaMaisAntiga,
   tirarPrefixo, verificar, SemConexao,
+  ligarPublicador,
 } from '@naregua/shared';
 import {
   agendar, cancelar, concluir, marcarFalta,
@@ -178,6 +179,10 @@ if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   const porta = Number(process.env.PORTA ?? 3004);
   app.listen(porta, () => console.log(`agd ouvindo em :${porta}`));
   consumidorExpediente.iniciar();
+
+  // Tira da outbox o que foi gravado na transação. Sem isto o padrão
+  // fica pela metade: evento gravado e nunca publicado.
+  ligarPublicador({ servico: 'agd', pool, eventos: ['agendamento_criado', 'agendamento_cancelado', 'atendimento_concluido'] });
 }
 
 export { consumidorExpediente };

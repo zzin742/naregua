@@ -101,3 +101,56 @@ export async function idadeDaPendenciaMaisAntiga(pool) {
   );
   return rows[0].segundos ?? 0;
 }
+
+/**
+ * Liga o publicador da outbox a partir do ambiente.
+ *
+ * Cada serviço que grava na outbox precisa de um processo tirando as
+ * linhas de lá. Sem isto o padrão fica pela metade: o evento é gravado na
+ * mesma transação, certinho, e **nada o publica** — a tabela cresce, o
+ * painel do RNF-018 sobe para sempre e nenhum consumidor recebe nada.
+ *
+ * O ARN de cada tópico vem de `ARN_TOPICO_<TIPO_DO_EVENTO>`, em
+ * maiúsculas. `conta_criada` lê `ARN_TOPICO_CONTA_CRIADA`. O nome é
+ * derivado do tipo do evento, e não escolhido à mão em cada serviço, para
+ * o Terraform e o código não divergirem sem ninguém notar — foi o que já
+ * aconteceu com `FILA_*` contra `URL_FILA_*`.
+ *
+ * **Sem nenhuma variável, não liga, e avisa numa linha.** É o caso do
+ * teste, da esteira e da demonstração local sem LocalStack: subir um
+ * publicador que erra a cada segundo contra um endpoint inexistente
+ * enche o log e esconde erro de verdade. Com ao menos uma presente,
+ * qualquer uma que falte é erro de configuração e o publicador reclama
+ * daquele evento ao encontrá-lo.
+ *
+ * @param servico nome do serviço, só para a mensagem de log
+ * @param eventos tipos de evento que este serviço publica
+ * @returns o publicador já iniciado, ou `null` se não havia ARN nenhum
+ */
+export function ligarPublicador({ servico, pool, eventos, intervaloMs = 1000, ambiente = process.env }) {
+  const topicos = {};
+  for (const evento of eventos) {
+    const arn = ambiente[`ARN_TOPICO_${evento.toUpperCase()}`];
+    if (arn) topicos[evento] = arn;
+  }
+
+  const faltando = eventos.filter((e) => !topicos[e]);
+
+  if (Object.keys(topicos).length === 0) {
+    console.log(`[${servico}] publicador da outbox parado: nenhum ARN_TOPICO_* no ambiente`);
+    return null;
+  }
+
+  if (faltando.length > 0) {
+    // Alto de propósito: metade dos eventos publicando e metade encalhada
+    // é pior que nenhum, porque parece que está funcionando.
+    console.error(
+      `[${servico}] publicador da outbox SEM TÓPICO para: ${faltando.join(', ')} — esses eventos vão ficar pendentes`,
+    );
+  }
+
+  const publicador = criarPublicador({ pool, topicos });
+  publicador.iniciar(intervaloMs);
+  console.log(`[${servico}] publicador da outbox ligado (${Object.keys(topicos).join(', ')})`);
+  return publicador;
+}

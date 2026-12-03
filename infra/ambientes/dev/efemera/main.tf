@@ -47,7 +47,34 @@ locals {
   # regra de roteamento e alvo do Prometheus.
   com_http = { for nome, cfg in local.servicos : nome => cfg if cfg.http }
 
-  filas = data.terraform_remote_state.persistente.outputs.filas
+  filas   = data.terraform_remote_state.persistente.outputs.filas
+  topicos = data.terraform_remote_state.persistente.outputs.topicos
+
+  # Quem publica o quê. O nome da variável é derivado do tipo do evento
+  # (`ARN_TOPICO_<TIPO>`) pela mesma regra que `ligarPublicador` usa para
+  # lê-la -- é isso que impede o Terraform e o código de divergirem sem
+  # ninguém notar. Serviço que não grava outbox fica de fora e o
+  # publicador dele nem liga.
+  eventos_publicados = {
+    auth = ["conta_criada"]
+    bar  = ["membro_aceito"]
+    cat  = ["expediente_mudou"]
+    agd  = ["agendamento_criado", "agendamento_cancelado", "atendimento_concluido"]
+    ass  = ["assinatura_criada", "assinatura_ativada", "assinatura_encerrada"]
+    ava  = []
+    pag  = []
+    not  = []
+  }
+
+  ambiente_de_topico = {
+    for servico, eventos in local.eventos_publicados :
+    servico => [
+      for evento in eventos : {
+        name  = "ARN_TOPICO_${upper(evento)}"
+        value = local.topicos[replace(evento, "_", "-")]
+      }
+    ]
+  }
 
   # O que cada serviço precisa saber da mensageria. Lista vazia para quem
   # não consome nada — `concat` com vazio não muda o ambiente.
