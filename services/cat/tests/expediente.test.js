@@ -198,6 +198,16 @@ describe('ordem dos eventos', () => {
     assert.ok(g[0] < g[1] && g[1] < g[2], `gerado_em fora de ordem: ${g}`);
   });
 
+  test('gerado_em leva microssegundos: duas mudanças no mesmo milissegundo não empatam', async () => {
+    // A trava enfileira as mudanças, e duas podem gravar no mesmo
+    // milissegundo. Truncado em milissegundos (o que um Date do
+    // JavaScript faz), o gerado_em empataria, e um consumidor que
+    // descarta o "não mais novo" jogaria fora o evento mais recente.
+    await definirExpediente(DONO, zeca.id, SEMANA);
+    const [ev] = await eventos(zeca.id);
+    assert.match(ev.gerado_em, /T\d{2}:\d{2}:\d{2}\.\d{6}/, `gerado_em sem microssegundos: ${ev.gerado_em}`);
+  });
+
   test('gerado_em é o instante em que o estado foi lido, e não o início da transação', async () => {
     // Uma outra transação segura a linha do barbeiro. O bloqueio começa,
     // fica esperando a trava, e só lê o estado depois que ela é solta.

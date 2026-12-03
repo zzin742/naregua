@@ -78,7 +78,14 @@ async function publicarEstado(cx, barbeiro) {
   // transação, e esta pode ter esperado na trava. Duas mudanças em fila
   // teriam então o `gerado_em` na ordem em que COMEÇARAM, não na ordem
   // em que gravaram — e o consumidor descartaria a mais recente.
-  const { rows: [{ gerado_em: geradoEm }] } = await cx.query('SELECT clock_timestamp() AS gerado_em');
+  //
+  // Como texto ISO vindo do próprio Postgres, e não como Date: o Date do
+  // JavaScript trunca em milissegundos, e duas mudanças enfileiradas na
+  // trava podem gravar no mesmo milissegundo — empatariam, e o "só aplica
+  // se for mais novo" do consumidor descartaria a segunda.
+  const { rows: [{ gerado_em: geradoEm }] } = await cx.query(
+    "SELECT to_json(clock_timestamp()) #>> '{}' AS gerado_em",
+  );
 
   await cx.query(
     `INSERT INTO outbox (agregado, id_agregado, tipo_evento, payload)
