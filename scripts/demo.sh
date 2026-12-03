@@ -21,11 +21,6 @@ cd "$RAIZ"
 LOGS="$RAIZ/.demo-logs"
 mkdir -p "$LOGS"
 
-AUTH=http://localhost:3001
-BAR=http://localhost:3002
-CAT=http://localhost:3003
-AGD=http://localhost:3004
-WEB=http://localhost:5173
 
 azul()  { printf '\033[34m%s\033[0m\n' "$*"; }
 verde() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -109,26 +104,55 @@ node db/migrar.js | tail -1
 # Porta ocupada por outra coisa some dentro do log do serviço como
 # EADDRINUSE, e o script só diz "não respondeu" -- cinco minutos perdidos
 # procurando no lugar errado, e ao vivo isso é caro. Confere antes.
-ocupadas=()
-for porta in 3001 3002 3003 3004 5173; do
-  if dono=$(lsof -nP -i "tcp:$porta" -sTCP:LISTEN -F c 2>/dev/null | sed -n 's/^c//p' | head -1); then
-    [[ -n "$dono" ]] && ocupadas+=("$porta ($dono)")
-  fi
-done
-if ((${#ocupadas[@]})); then
-  erro "Porta(s) em uso antes de começar: ${ocupadas[*]}"
-  erro 'Uma demonstração anterior ainda de pé, ou um contêiner de outro'
-  erro 'projeto. Derrube o que está lá e repita:'
-  erro "  lsof -ti tcp:${ocupadas[0]%% *} | xargs kill"
-  exit 1
-fi
+#
+# E não aborta. Nesta máquina contêineres de OUTRO projeto seguram a 3002 e
+# a 3003, e com o Docker travado não dá nem para derrubá-los. A
+# demonstração não depende do número da porta: o Vite lê `PORTA_<SIGLA>`,
+# o semeador lê `AUTH`, `BAR` e `CAT`, e cada serviço lê `PORTA`. Então
+# escolhe a próxima livre e diz qual é.
+escolher_porta() {
+  local nome="$1" preferida="$2" porta="$2"
+  for ((tentativa = 0; tentativa < 6; tentativa++)); do
+    if ! lsof -nP -i "tcp:$porta" -sTCP:LISTEN >/dev/null 2>&1; then
+      if ((porta != preferida)); then
+        local dono
+        dono=$(lsof -nP -i "tcp:$preferida" -sTCP:LISTEN -F c 2>/dev/null | sed -n 's/^c//p' | head -1)
+        erro "    $nome: porta $preferida ocupada por ${dono:-outro processo}; usando $porta"
+      fi
+      echo "$porta"
+      return 0
+    fi
+    porta=$((porta + 100))
+  done
+  erro "nenhuma porta livre para o $nome entre $preferida e $((porta - 100))"
+  return 1
+}
+
+PORTA_AUTH=$(escolher_porta auth 3001)
+PORTA_BAR=$(escolher_porta bar 3002)
+PORTA_CAT=$(escolher_porta cat 3003)
+PORTA_AGD=$(escolher_porta agd 3004)
+PORTA_WEB=$(escolher_porta web 5173)
+# O Vite lê as quatro para montar o proxy; o semeador lê as URLs.
+export PORTA_AUTH PORTA_BAR PORTA_CAT PORTA_AGD PORTA_WEB
+
+AUTH=http://localhost:$PORTA_AUTH
+BAR=http://localhost:$PORTA_BAR
+CAT=http://localhost:$PORTA_CAT
+AGD=http://localhost:$PORTA_AGD
+WEB=http://localhost:$PORTA_WEB
+export AUTH BAR CAT
 
 azul '==> 3/5 serviços'
 # BAR e CAT entram aqui porque o semeador passou a usar os dois: a
 # barbearia nasce no BAR e o catálogo, a equipe e o expediente no CAT.
 # Antes o semeador inventava esses dados; agora eles vêm do serviço.
 for s in auth bar cat agd; do
-  npm start --workspace "@naregua/$s" >"$LOGS/$s.log" 2>&1 &
+  # `PORTA` é o nome que os quatro serviços leem em `src/index.js`.
+  # `${s^^}` seria mais curto, mas o bash do macOS ainda é o 3.2 e lá isso
+  # é "bad substitution" -- o script morreria aqui na máquina da demonstração.
+  porta_do_servico="PORTA_$(printf '%s' "$s" | tr '[:lower:]' '[:upper:]')"
+  PORTA="${!porta_do_servico}" npm start --workspace "@naregua/$s" >"$LOGS/$s.log" 2>&1 &
   pids+=($!)
 done
 esperar "$AUTH/saude" auth

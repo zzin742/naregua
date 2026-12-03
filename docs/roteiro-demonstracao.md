@@ -15,10 +15,16 @@ cd naregua
 bash scripts/demo.sh
 ```
 
-O script sobe o banco, aplica as migrations, sobe `auth` e `agd`, sobe a
-interface e semeia dois barbeiros com expediente, três serviços e uma conta de
-cliente — **esperando cada peça responder antes da seguinte**. Ele imprime o
-e-mail, a senha e o dia sugerido. Anote o dia.
+O script sobe o banco, aplica as migrations, sobe `auth`, `bar`, `cat` e `agd`,
+sobe a interface e semeia dois barbeiros com expediente, três serviços e uma
+conta de cliente — **esperando cada peça responder antes da seguinte**. Ele
+imprime o e-mail, a senha e o dia sugerido. Anote o dia.
+
+**Sobre as portas:** se alguma das portas de sempre estiver ocupada — nesta
+máquina contêineres de outro projeto seguram a 3002 e a 3003 —, o script não
+aborta: escolhe a próxima livre, avisa em vermelho qual foi, e repassa a
+escolha ao Vite e ao semeador. As URLs que ele imprime no fim são as que
+valem. Use essas, não as da tabela abaixo.
 
 Ctrl+C derruba o que ele subiu.
 
@@ -28,6 +34,7 @@ Ctrl+C derruba o que ele subiu.
 |---|---|
 | `curl -s localhost:3001/saude` | `{"servico":"auth","ok":true}` |
 | `curl -s localhost:3004/saude` | `{"servico":"agd","ok":true}` |
+| o BAR e o CAT | use a porta que o script imprimiu; pode não ser 3002 e 3003 |
 | `localhost:5173/agendar.html` | a tela do cliente, com e-mail já preenchido |
 | `localhost:5173/painel.html` | o painel, com a agenda do dia |
 
@@ -38,6 +45,11 @@ terminal e o Grafana em `localhost:3030`.
 > aconteceu nesta máquina — abrir conexão com o Postgres passa de 250 ms para
 > 3,5 s, variando a cada tentativa, e a disputa do cartão 6 leva 40 segundos em
 > vez de 1. Nada quebra; fica só lento o bastante para estragar o momento.
+>
+> Se o Docker travar na hora e o Postgres ainda estiver respondendo, **não
+> reinicie**: o script detecta isso e não chama o Docker. Em 03/12 a
+> demonstração rodou inteira com o CLI do Docker sem responder — 1 aceito e 11
+> recusados na disputa, em 3,7 s.
 
 > **Não rode `npm test` depois de semear.** Os testes dão `TRUNCATE` para
 > começar limpos: a tela fica vazia e o login passa a dar "e-mail ou senha

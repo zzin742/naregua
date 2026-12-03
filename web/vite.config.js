@@ -21,7 +21,17 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  * Grafana, publicada em 3030. O efeito era a tela carregar e não trazer
  * dado nenhum.
  */
-const porta = {
+/**
+ * A porta vem do ambiente, com o número de sempre como padrão.
+ *
+ * O motivo é concreto: nesta máquina contêineres de OUTRO projeto seguram
+ * a 3002 e a 3003. O `demo.sh` escolhe a próxima porta livre e passa a
+ * escolha por `PORTA_<SIGLA>`. Sem ler daqui, o proxy continuaria
+ * apontando para a porta velha e a tela abriria sem trazer dado nenhum --
+ * que é o modo silencioso de falhar, justamente o que esta demonstração
+ * não pode fazer na frente da banca.
+ */
+const padrao = {
   auth: 3001,
   bar: 3002,
   cat: 3003,
@@ -30,6 +40,13 @@ const porta = {
   pag: 3006,
   ass: 3007,
 };
+
+const porta = Object.fromEntries(
+  Object.entries(padrao).map(([servico, p]) => [
+    servico,
+    Number(process.env[`PORTA_${servico.toUpperCase()}`] ?? p),
+  ]),
+);
 
 const proxy = {};
 
@@ -76,7 +93,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: Number(process.env.PORTA_WEB ?? 5173),
     proxy,
   },
 });
