@@ -28,6 +28,7 @@ const porta = {
   agd: 3004,
   ava: 3005,
   pag: 3006,
+  ass: 3007,
 };
 
 const proxy = {};

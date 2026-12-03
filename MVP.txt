@@ -101,7 +101,7 @@ Oito serviços, cada um com o SEU PRÓPRIO BANCO no mesmo Postgres:
   bar    Barbearia       perfil, horário, membros                A FAZER
   cat    Catálogo        serviços, barbeiros, expediente         A FAZER
   agd    Agendamento     marcar, cancelar, remarcar — o núcleo   PRONTO
-  ass    Assinatura      planos e ciclo de uso                   A FAZER
+  ass    Assinatura      planos e ciclo de uso                   PRONTO
   ava    Avaliação       nota e comentário do atendimento        PRONTO
   pag    Pagamento       cobrança da plataforma à barbearia      PRONTO
   not    Notificação     avisos por evento                       PRONTO
@@ -299,6 +299,7 @@ consumidor tem de ser idempotente. Cada um tem a sua chave:
   not  UNIQUE (id_evento)              não notifica duas vezes
   ava  UNIQUE (id_agendamento)         uma avaliação por atendimento
   pag  UNIQUE (id_evento_externo)      webhook repetido não lança duas vezes
+  ass  UNIQUE (id_agendamento)        o mesmo corte não sai duas vezes do plano
   agd  retrato completo + pendente_desde   (passo 2)
 
 E a notificação é por evento, não por chamada direta, por um motivo prático:
@@ -323,6 +324,11 @@ agenda livre.
 
 Cancelar também publica `agendamento_cancelado`, e concluir publica
 `atendimento_concluido` — este último é o que libera a avaliação no AVA.
+
+E o cancelamento devolve o corte ao plano, quando havia plano: o ASS
+apaga a linha de uso em vez de marcá-la estornada, porque o
+`UNIQUE (id_agendamento)` precisa ficar livre para o cliente remarcar o
+mesmo atendimento.
 
 
 --------------------------------------------------------------------------------
@@ -391,6 +397,7 @@ A prova oficial do critério do MVP continua sendo o teste, não a tela:
   tela agendar.html, cartão 6 ........... a concorrência, visível
   services/agd/tests/agendamentos.test.js  33 testes; é a PROVA do item 3
   services/agd/tests/espelhos.test.js ... 15 testes; o evento virando espelho
+  services/ass/tests .................... 30 testes; assinatura e consumo
   services/auth/tests ................... 17 testes
   db/testes/constraints.test.sql ........ as regras que o banco recusa
   .github/workflows/ci.yml .............. roda tudo isso a cada push, e
@@ -408,8 +415,9 @@ mentiroso: teste que não falha quando a regra some não prova nada.
   services/bar   barbearia, horário de funcionamento, membros
   services/cat   serviços, barbeiros, expediente, bloqueios
                  -> frente do Daniel; é quem deve PUBLICAR `expediente_mudou`
-  services/ass   assinatura (plano mensal de cortes)
-                 -> fora do caminho do MVP
+
+  Seis dos oito serviços estão implementados. Os dois que faltam são os
+  do Daniel, e são eles que seguram os 12 requisitos funcionais restantes.
 
   Enquanto BAR e CAT não existem, a tela lê barbearia, barbeiros e serviços
   de `web/public/catalogo-semeado.json`, escrito pelo semeador, E AVISA ISSO
