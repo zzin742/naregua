@@ -199,15 +199,60 @@ export async function confirmarPagamento(idAssinatura) {
   });
 }
 
+/**
+ * Cancela a assinatura e avisa quem depende disso.
+ *
+ * Era um UPDATE solto, sem transação e sem evento. O efeito: o tópico
+ * `assinatura_encerrada` existia na infraestrutura, o publicador estava
+ * configurado para ele em `index.js`, e nada no código inteiro gravava
+ * esse evento — `assinatura_encerrada` só aparecia como CÓDIGO DE ERRO
+ * de `confirmarPagamento`. Quem assinasse o tópico esperaria para sempre
+ * por uma mensagem que ninguém produzia.
+ *
+ * O INSERT na outbox vai na MESMA transação do UPDATE, que é o ponto
+ * inteiro do padrão: ou o cancelamento e o aviso acontecem juntos, ou
+ * nenhum dos dois. Gravar o evento depois, fora da transação, abriria a
+ * janela em que a assinatura está cancelada e ninguém foi avisado.
+ *
+ * Continua idempotente: cancelar de novo devolve 200 e a mesma linha.
+ * Cancelamento é um pedido para chegar a um estado, não uma operação que
+ * precise acontecer exatamente uma vez — e o cliente que clicou duas
+ * vezes não merece um erro. Mas o evento só sai quando o status REALMENTE
+ * mudou, senão cada clique repetido viraria uma notificação.
+ */
 export async function cancelar(idAssinatura) {
-  const { rows: [nova] } = await pool.query(
-    "UPDATE assinatura SET status = 'cancelada' WHERE id = $1 RETURNING *",
-    [idAssinatura],
-  );
-  if (!nova) {
-    throw new AssinaturaRecusada('nao_encontrada', 'Assinatura não encontrada');
-  }
-  return nova;
+  return emTransacao(async (cx) => {
+    const { rows: [atual] } = await cx.query(
+      'SELECT * FROM assinatura WHERE id = $1 FOR UPDATE',
+      [idAssinatura],
+    );
+    if (!atual) {
+      throw new AssinaturaRecusada('nao_encontrada', 'Assinatura não encontrada');
+    }
+    if (atual.status === 'cancelada') {
+      return atual;
+    }
+
+    const { rows: [nova] } = await cx.query(
+      "UPDATE assinatura SET status = 'cancelada' WHERE id = $1 RETURNING *",
+      [idAssinatura],
+    );
+
+    await cx.query(
+      `INSERT INTO outbox (agregado, id_agregado, tipo_evento, payload)
+       VALUES ('assinatura', $1, 'assinatura_encerrada', $2)`,
+      [nova.id, JSON.stringify({
+        id_assinatura: nova.id,
+        id_cliente: nova.id_cliente,
+        id_barbearia: nova.id_barbearia,
+        id_plano: nova.id_plano,
+        status_anterior: atual.status,
+        encerrada_em: new Date().toISOString(),
+      })],
+    );
+
+    return nova;
+  });
 }
 
 /** A assinatura viva do cliente nesta barbearia, se houver. */
