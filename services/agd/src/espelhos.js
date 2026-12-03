@@ -14,7 +14,23 @@
  * contrato da fila garante acontecer, porque é "ao menos uma vez" —
  * produz exatamente o mesmo estado final.
  *
- * ## O retrato atrasado, e por que `pendente_desde` decide
+ * ## O contrato é o do publicador, em snake_case
+ *
+ * Os campos são os de `docs/contratos-eventos-bar-cat.md`, e são os
+ * nomes das colunas do banco do CAT: `id_barbeiro`, `dia_da_semana`,
+ * `comeca_em`, `termina_em`. Este arquivo já nasceu uma vez com os
+ * mesmos campos em camelCase, inventados aqui, e as duas metades
+ * passaram nos seus próprios testes enquanto a emenda entre elas não
+ * existia: o `cat` publicava `id_barbeiro`, o esquema exigia
+ * `idBarbeiro`, todo retrato caía como fora do contrato e o espelho
+ * nunca era preenchido. Sem erro nenhum aparecendo, porque retrato fora
+ * do contrato é descartado de propósito. Quem publica define o nome.
+ *
+ * As horas chegam como `HH:MM:SS`, que é o que o driver do Postgres
+ * devolve para coluna `TIME`. `HH:MM` também é aceito, para quem monta
+ * o retrato à mão.
+ *
+ * ## O retrato atrasado, e por que `gerado_em` decide
  *
  * O SQS **não garante ordem**. Dois retratos do mesmo barbeiro podem
  * chegar trocados, e aplicar o mais velho por último deixaria o
@@ -22,31 +38,45 @@
  * a recusar horário legítimo, ou a aceitar horário que não existe
  * mais.
  *
- * O publicador da outbox já manda `pendente_desde`, o instante em que
- * o evento foi gravado na transação do CAT. É um relógio que vem da
- * origem, não do consumidor. Então a regra é: só aplica o retrato se
- * ele for mais novo que o que está espelhado. O retrato velho é
- * descartado, e a mensagem é apagada da fila — reentregar não
- * melhoraria nada.
+ * `gerado_em` vem do `clock_timestamp()` do banco do CAT, dentro da
+ * transação que mudou o expediente, com a linha do barbeiro travada.
+ * É crescente por barbeiro na ordem dos COMMITs — um relógio da
+ * origem, não do consumidor. A regra: aplica só o que é estritamente
+ * mais novo que o último aplicado. Igual é reentrega, e mais velho é
+ * retrato atrasado; os dois são descartados e a mensagem sai da fila,
+ * porque reentregar repetiria o mesmo descarte.
+ *
+ * ## Por que a versão mora em tabela própria
+ *
+ * Deduzir a versão de `max(atualizado_em)` dos espelhos parece bastar e
+ * não basta: **retrato vazio apaga as duas tabelas**. Barbeiro sem
+ * expediente e sem bloqueio não deixa linha, o `max` volta NULL, a
+ * versão é esquecida, e um retrato antigo que chegue depois é aplicado
+ * como se fosse novo. `espelho_versao` sobrevive ao retrato vazio.
  */
 
 import { z } from 'zod';
 import { pool as poolPadrao } from './db.js';
 import { transacaoEm } from '@naregua/shared';
 
-const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+// `HH:MM:SS` do driver do Postgres, ou `HH:MM` escrito à mão.
+const HORA = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 const esquema = z.object({
-  idBarbeiro: z.string().uuid(),
+  id_barbeiro: z.string().uuid(),
+  // Vem no contrato e não é usado aqui: o espelho é por barbeiro. Fica
+  // declarado para o retrato ser recusado se o publicador parar de mandar.
+  id_barbearia: z.string().uuid().optional(),
+  gerado_em: z.string().min(1).optional(),
   expediente: z.array(z.object({
-    diaDaSemana: z.number().int().min(0).max(6),
-    comecaEm: z.string().regex(HORA, 'use HH:MM'),
-    terminaEm: z.string().regex(HORA, 'use HH:MM'),
+    dia_da_semana: z.number().int().min(0).max(6),
+    comeca_em: z.string().regex(HORA, 'use HH:MM ou HH:MM:SS'),
+    termina_em: z.string().regex(HORA, 'use HH:MM ou HH:MM:SS'),
   })).default([]),
   bloqueios: z.array(z.object({
     id: z.string().uuid(),
-    comecaEm: z.string().datetime({ offset: true }),
-    terminaEm: z.string().datetime({ offset: true }),
+    comeca_em: z.string().datetime({ offset: true }),
+    termina_em: z.string().datetime({ offset: true }),
     motivo: z.string().max(120).nullish(),
   })).default([]),
 });
@@ -59,13 +89,22 @@ export class RetratoInvalido extends Error {
   }
 }
 
+/** `09:00` e `09:00:00` são a mesma hora: compara em segundos. */
+function emSegundos(hora) {
+  const [h, m, s = 0] = hora.split(':').map(Number);
+  return h * 3600 + m * 60 + s;
+}
+
 /**
  * Aplica um retrato de `expediente_mudou` nos espelhos.
  *
- * @param corpo         o payload do evento
- * @param pendenteDesde ISO-8601; instante em que o CAT gravou o evento.
- *                      Sem ele, o retrato é tratado como o mais novo —
- *                      é o que o semeador da demonstração faz.
+ * @param corpo         o payload do evento, como o CAT publica
+ * @param pendenteDesde ISO-8601, só usado se o payload não trouxer
+ *                      `gerado_em`: é o `pendente_desde` que o
+ *                      publicador da outbox manda como atributo da
+ *                      mensagem. Sem nenhum dos dois, o retrato é
+ *                      tratado como o mais novo — é o que o semeador
+ *                      da demonstração faz.
  * @returns `{ aplicado, idBarbeiro, faixas, bloqueios }`
  */
 export async function espelharExpediente(corpo, { pendenteDesde, pool = poolPadrao } = {}) {
@@ -79,57 +118,60 @@ export async function espelharExpediente(corpo, { pendenteDesde, pool = poolPadr
   }
 
   for (const faixa of dados.expediente) {
-    if (faixa.terminaEm <= faixa.comecaEm) {
+    if (emSegundos(faixa.termina_em) <= emSegundos(faixa.comeca_em)) {
       throw new RetratoInvalido(
-        `expediente do dia ${faixa.diaDaSemana} termina em ${faixa.terminaEm}, que não é depois de ${faixa.comecaEm}`,
+        `expediente do dia ${faixa.dia_da_semana} termina em ${faixa.termina_em}, que não é depois de ${faixa.comeca_em}`,
       );
     }
   }
 
-  // Sem relógio da origem o retrato é considerado o mais novo. Vale para
-  // o semeador e para teste; em produção o publicador sempre manda.
-  const relogio = pendenteDesde ? new Date(pendenteDesde) : new Date();
+  // O relógio da origem, em ordem de autoridade: `gerado_em` do payload
+  // (o contrato), depois o atributo `pendente_desde` da mensagem, e por
+  // fim o relógio local — este só para o semeador e para teste.
+  const bruto = dados.gerado_em ?? pendenteDesde;
+  const relogio = bruto ? new Date(bruto) : new Date();
   if (Number.isNaN(relogio.getTime())) {
-    throw new RetratoInvalido(`pendente_desde ilegível: ${pendenteDesde}`);
+    throw new RetratoInvalido(`gerado_em ilegível: ${bruto}`);
   }
 
+  const idBarbeiro = dados.id_barbeiro;
+
   return transacaoEm(pool, async (cx) => {
-    // Trava o barbeiro para que dois retratos simultâneos não se
+    // Trava por barbeiro, para que dois retratos simultâneos não se
     // entrelacem: sem isto, um poderia apagar as linhas do outro entre
     // o DELETE e o INSERT, e o espelho ficaria com meio retrato.
-    await cx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [dados.idBarbeiro]);
+    //
+    // Trava de aviso e não `SELECT ... FOR UPDATE` em `espelho_versao`:
+    // na primeira mudança de um barbeiro a linha ainda não existe, e
+    // `FOR UPDATE` não tem o que travar — duas transações passariam
+    // juntas justamente no caso em que as duas vão inserir.
+    await cx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [idBarbeiro]);
 
-    const { rows: [atual] } = await cx.query(
-      `SELECT max(atualizado_em) AS em FROM (
-         SELECT atualizado_em FROM expediente_espelho WHERE id_barbeiro = $1
-         UNION ALL
-         SELECT atualizado_em FROM bloqueio_espelho   WHERE id_barbeiro = $1
-       ) t`,
-      [dados.idBarbeiro],
+    const { rows: [versao] } = await cx.query(
+      'SELECT gerado_em FROM espelho_versao WHERE id_barbeiro = $1',
+      [idBarbeiro],
     );
 
-    if (atual?.em && new Date(atual.em) > relogio) {
-      // Retrato mais velho que o espelhado: descarta. A mensagem é
-      // apagada da fila pelo consumidor, porque reentregar repetiria o
-      // mesmo descarte.
+    if (versao && new Date(versao.gerado_em) >= relogio) {
+      const repetido = new Date(versao.gerado_em).getTime() === relogio.getTime();
       return {
         aplicado: false,
-        motivo: 'retrato_mais_velho_que_o_espelho',
-        idBarbeiro: dados.idBarbeiro,
+        motivo: repetido ? 'retrato_repetido' : 'retrato_mais_velho_que_o_espelho',
+        idBarbeiro,
         faixas: 0,
         bloqueios: 0,
       };
     }
 
-    await cx.query('DELETE FROM expediente_espelho WHERE id_barbeiro = $1', [dados.idBarbeiro]);
-    await cx.query('DELETE FROM bloqueio_espelho   WHERE id_barbeiro = $1', [dados.idBarbeiro]);
+    await cx.query('DELETE FROM expediente_espelho WHERE id_barbeiro = $1', [idBarbeiro]);
+    await cx.query('DELETE FROM bloqueio_espelho   WHERE id_barbeiro = $1', [idBarbeiro]);
 
     for (const f of dados.expediente) {
       await cx.query(
         `INSERT INTO expediente_espelho
            (id_barbeiro, dia_da_semana, comeca_em, termina_em, atualizado_em)
          VALUES ($1, $2, $3, $4, $5)`,
-        [dados.idBarbeiro, f.diaDaSemana, f.comecaEm, f.terminaEm, relogio],
+        [idBarbeiro, f.dia_da_semana, f.comeca_em, f.termina_em, relogio],
       );
     }
 
@@ -138,13 +180,21 @@ export async function espelharExpediente(corpo, { pendenteDesde, pool = poolPadr
         `INSERT INTO bloqueio_espelho
            (id, id_barbeiro, comeca_em, termina_em, motivo, atualizado_em)
          VALUES ($1, $2, $3, $4, $5, $6)`,
-        [b.id, dados.idBarbeiro, b.comecaEm, b.terminaEm, b.motivo ?? null, relogio],
+        [b.id, idBarbeiro, b.comeca_em, b.termina_em, b.motivo ?? null, relogio],
       );
     }
 
+    await cx.query(
+      `INSERT INTO espelho_versao (id_barbeiro, gerado_em)
+            VALUES ($1, $2)
+       ON CONFLICT (id_barbeiro)
+       DO UPDATE SET gerado_em = EXCLUDED.gerado_em, aplicado_em = clock_timestamp()`,
+      [idBarbeiro, relogio],
+    );
+
     return {
       aplicado: true,
-      idBarbeiro: dados.idBarbeiro,
+      idBarbeiro,
       faixas: dados.expediente.length,
       bloqueios: dados.bloqueios.length,
     };

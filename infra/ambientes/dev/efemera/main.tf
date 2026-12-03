@@ -22,29 +22,65 @@ provider "aws" {
 locals {
   nome = "${var.prefixo}-${var.ambiente}"
 
-  # Inventário do doc 05, §3.1. O AGD é o único que vê rajada — todo mundo
-  # marca no mesmo horário de pico; os demais têm carga previsível.
+  # Inventário do doc 05, §3.1 — os oito serviços.
+  #
+  # O AGD leva 2 tarefas e o dobro de CPU por ser o único que vê rajada:
+  # todo mundo marca no mesmo horário de pico. Os demais têm carga
+  # previsível.
+  #
+  # `http = false` marca quem não atende requisição. O NOT só consome
+  # fila, de propósito (RNF-008: falha de notificação não pode impedir
+  # agendamento), então não ganha target group, nem regra no ALB, nem
+  # health check por `/saude`, e o Prometheus não o raspa.
   servicos = {
-    auth = { porta = 3001, cpu = 256, memoria = 512, tarefas = 1 }
-    bar  = { porta = 3002, cpu = 256, memoria = 512, tarefas = 1 }
-    cat  = { porta = 3003, cpu = 256, memoria = 512, tarefas = 1 }
-    # O AGD escala de 2 a 4: é o único que vê rajada, porque todo mundo
-    # marca no mesmo horário de pico. Os demais têm carga previsível.
-    agd = { porta = 3004, cpu = 512, memoria = 1024, tarefas = 2 }
+    auth = { porta = 3001, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    bar  = { porta = 3002, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    cat  = { porta = 3003, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    agd  = { porta = 3004, cpu = 512, memoria = 1024, tarefas = 2, http = true }
+    ava  = { porta = 3005, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    pag  = { porta = 3006, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    ass  = { porta = 3007, cpu = 256, memoria = 512, tarefas = 1, http = true }
+    not  = { porta = null, cpu = 256, memoria = 512, tarefas = 1, http = false }
   }
+
+  # Quem atende HTTP. Usado onde a porta é obrigatória: alvo do ALB,
+  # regra de roteamento e alvo do Prometheus.
+  com_http = { for nome, cfg in local.servicos : nome => cfg if cfg.http }
 
   filas = data.terraform_remote_state.persistente.outputs.filas
 
   # O que cada serviço precisa saber da mensageria. Lista vazia para quem
   # não consome nada — `concat` com vazio não muda o ambiente.
+  # O nome da variável é o que o SERVIÇO lê, não um nome escolhido aqui.
+  # Os anteriores eram `FILA_CONTA_CRIADA` e `FILA_ESPELHAR_EXPEDIENTE`, e
+  # o código lê `URL_FILA_*`: a variável chegava ao contêiner com outro
+  # nome e o consumidor caía no padrão `localhost:4566`, que na AWS não
+  # existe. Conferido um por um com `grep process.env.URL_FILA`.
   ambiente_de_fila = {
     auth = []
     bar = [
-      { name = "FILA_CONTA_CRIADA", value = local.filas["bar-conta-criada"] },
+      { name = "URL_FILA_CONTA_CRIADA", value = local.filas["bar-conta-criada"] },
     ]
-    cat = []
+    cat = [
+      { name = "URL_FILA_MEMBRO_ACEITO", value = local.filas["cat-espelhar-membro"] },
+    ]
     agd = [
-      { name = "FILA_ESPELHAR_EXPEDIENTE", value = local.filas["agd-espelhar-expediente"] },
+      { name = "URL_FILA_EXPEDIENTE_MUDOU", value = local.filas["agd-espelhar-expediente"] },
+    ]
+    ava = [
+      { name = "URL_FILA_ATENDIMENTO_CONCLUIDO", value = local.filas["ava-liberar-avaliacao"] },
+    ]
+    pag = []
+    ass = [
+      { name = "URL_FILA_AGENDAMENTO_CRIADO", value = local.filas["ass-descontar-uso"] },
+      { name = "URL_FILA_AGENDAMENTO_CANCELADO", value = local.filas["ass-devolver-uso"] },
+    ]
+    # Uma fila por evento, porque o NOT monta um consumidor por tipo e
+    # cada um chama o seu tratador sem olhar o tipo da mensagem.
+    not = [
+      { name = "URL_FILA_AGENDAMENTO_CRIADO", value = local.filas["not-agendamento-criado"] },
+      { name = "URL_FILA_AGENDAMENTO_CANCELADO", value = local.filas["not-agendamento-cancelado"] },
+      { name = "URL_FILA_ATENDIMENTO_CONCLUIDO", value = local.filas["not-atendimento-concluido"] },
     ]
   }
 

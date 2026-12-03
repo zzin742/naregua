@@ -31,8 +31,8 @@ const DIA = '2027-03-09';
 const TERCA = 2;
 
 const retrato = (extra = {}) => ({
-  idBarbeiro: BARBEIRO,
-  expediente: [{ diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '18:00' }],
+  id_barbeiro: BARBEIRO,
+  expediente: [{ dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '18:00' }],
   bloqueios: [],
   ...extra,
 });
@@ -53,7 +53,7 @@ const bloqueiosNoEspelho = async () => (await pool.query(
 before(async () => { await pool.query('SELECT 1'); });
 
 beforeEach(async () => {
-  await pool.query('TRUNCATE agendamento, expediente_espelho, bloqueio_espelho, outbox CASCADE');
+  await pool.query('TRUNCATE agendamento, expediente_espelho, bloqueio_espelho, espelho_versao, outbox CASCADE');
 });
 
 describe('aplicar o retrato', () => {
@@ -72,15 +72,15 @@ describe('aplicar o retrato', () => {
   test('é um retrato, não um delta: o que saiu do CAT desaparece do espelho', async () => {
     await espelharExpediente(retrato({
       expediente: [
-        { diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '12:00' },
-        { diaDaSemana: TERCA, comecaEm: '13:00', terminaEm: '18:00' },
+        { dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '12:00' },
+        { dia_da_semana: TERCA, comeca_em: '13:00', termina_em: '18:00' },
       ],
     }));
     assert.equal((await faixas()).length, 2);
 
     // a barbearia juntou as duas faixas numa só
     await espelharExpediente(retrato({
-      expediente: [{ diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '18:00' }],
+      expediente: [{ dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '18:00' }],
     }));
 
     const linhas = await faixas();
@@ -92,8 +92,8 @@ describe('aplicar o retrato', () => {
     const corpo = retrato({
       bloqueios: [{
         id: 'eeeeeeee-1111-1111-1111-111111111111',
-        comecaEm: '2027-03-09T16:00:00-03:00',
-        terminaEm: '2027-03-09T17:00:00-03:00',
+        comeca_em: '2027-03-09T16:00:00-03:00',
+        termina_em: '2027-03-09T17:00:00-03:00',
         motivo: 'dentista',
       }],
     });
@@ -126,13 +126,13 @@ describe('aplicar o retrato', () => {
 describe('retrato fora de ordem', () => {
   test('o retrato mais velho é descartado, e o espelho fica com o mais novo', async () => {
     await espelharExpediente(
-      retrato({ expediente: [{ diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '18:00' }] }),
+      retrato({ expediente: [{ dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '18:00' }] }),
       { pendenteDesde: '2027-01-02T10:00:00Z' },
     );
 
     // o retrato velho chega atrasado, dizendo que o barbeiro para às 12h
     const r = await espelharExpediente(
-      retrato({ expediente: [{ diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '12:00' }] }),
+      retrato({ expediente: [{ dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '12:00' }] }),
       { pendenteDesde: '2027-01-01T10:00:00Z' },
     );
 
@@ -147,7 +147,7 @@ describe('retrato fora de ordem', () => {
     await espelharExpediente(retrato(), { pendenteDesde: '2027-01-01T10:00:00Z' });
 
     const r = await espelharExpediente(
-      retrato({ expediente: [{ diaDaSemana: TERCA, comecaEm: '10:00', terminaEm: '20:00' }] }),
+      retrato({ expediente: [{ dia_da_semana: TERCA, comeca_em: '10:00', termina_em: '20:00' }] }),
       { pendenteDesde: '2027-01-02T10:00:00Z' },
     );
 
@@ -167,7 +167,7 @@ describe('retrato fora do contrato', () => {
   test('hora em formato errado é recusada', async () => {
     await assert.rejects(
       () => espelharExpediente(retrato({
-        expediente: [{ diaDaSemana: TERCA, comecaEm: '9h', terminaEm: '18:00' }],
+        expediente: [{ dia_da_semana: TERCA, comeca_em: '9h', termina_em: '18:00' }],
       })),
       (e) => e instanceof RetratoInvalido,
     );
@@ -176,7 +176,7 @@ describe('retrato fora do contrato', () => {
   test('faixa que termina antes de começar é recusada', async () => {
     await assert.rejects(
       () => espelharExpediente(retrato({
-        expediente: [{ diaDaSemana: TERCA, comecaEm: '18:00', terminaEm: '09:00' }],
+        expediente: [{ dia_da_semana: TERCA, comeca_em: '18:00', termina_em: '09:00' }],
       })),
       (e) => e instanceof RetratoInvalido && /não é depois/.test(e.message),
     );
@@ -185,7 +185,7 @@ describe('retrato fora do contrato', () => {
   test('nada é gravado quando o retrato é recusado', async () => {
     await espelharExpediente(retrato());
     await assert.rejects(() => espelharExpediente(retrato({
-      expediente: [{ diaDaSemana: 9, comecaEm: '09:00', terminaEm: '18:00' }],
+      expediente: [{ dia_da_semana: 9, comeca_em: '09:00', termina_em: '18:00' }],
     })));
 
     const linhas = await faixas();
@@ -221,7 +221,7 @@ describe('o consumidor da fila', () => {
 
     const r = await tratar({
       idEvento: 'ffffffff-3333-3333-3333-333333333333',
-      corpo: retrato({ expediente: [{ diaDaSemana: TERCA, comecaEm: '09:00', terminaEm: '10:00' }] }),
+      corpo: retrato({ expediente: [{ dia_da_semana: TERCA, comeca_em: '09:00', termina_em: '10:00' }] }),
       atributos: { pendente_desde: { StringValue: '2027-01-01T10:00:00Z' } },
     });
 
@@ -230,6 +230,9 @@ describe('o consumidor da fila', () => {
 });
 
 describe('o efeito no agendamento — por que este espelho existe', () => {
+  // Em camelCase, e isto NÃO é descuido: o `agendar()` é a API interna do
+  // serviço, e o snake_case vale só para o payload do evento, que é
+  // contrato com outro serviço. Misturar os dois já custou três testes.
   const pedido = {
     idBarbearia: BARBEARIA, idBarbeiro: BARBEIRO, idServico: SERVICO,
     idCliente: CLIENTE, dia: DIA, comecaEm: '10:00', duracaoMin: 30,
@@ -254,8 +257,8 @@ describe('o efeito no agendamento — por que este espelho existe', () => {
     await espelharExpediente(retrato({
       bloqueios: [{
         id: 'eeeeeeee-2222-2222-2222-222222222222',
-        comecaEm: '2027-03-09T10:00:00-03:00',
-        terminaEm: '2027-03-09T11:00:00-03:00',
+        comeca_em: '2027-03-09T10:00:00-03:00',
+        termina_em: '2027-03-09T11:00:00-03:00',
         motivo: 'almoço',
       }],
     }));
@@ -264,5 +267,114 @@ describe('o efeito no agendamento — por que este espelho existe', () => {
       () => agendar(pedido),
       (e) => e instanceof AgendamentoRecusado,
     );
+  });
+});
+
+describe('a emenda com o CAT', () => {
+  /**
+   * Este é o teste que faltava na primeira versão do consumidor.
+   *
+   * O retrato abaixo é copiado de `docs/contratos-eventos-bar-cat.md` e
+   * do que `services/cat/src/expediente.js` monta de verdade: snake_case,
+   * hora em `HH:MM:SS` como o driver devolve para coluna `TIME`, e
+   * `gerado_em` no corpo. O consumidor nasceu esperando camelCase e
+   * `HH:MM` — nomes inventados deste lado — e as duas metades passavam
+   * nos seus próprios testes com a emenda rompida: todo retrato caía
+   * como fora do contrato, em silêncio, e o espelho ficava vazio.
+   *
+   * Nenhum teste de uma ponta só pega isso. Só o payload do outro lado.
+   */
+  const comoOCatPublica = {
+    id_barbeiro: BARBEIRO,
+    id_barbearia: BARBEARIA,
+    gerado_em: '2027-03-01T12:00:00.123456+00:00',
+    expediente: [
+      { dia_da_semana: TERCA, comeca_em: '09:00:00', termina_em: '12:00:00' },
+      { dia_da_semana: TERCA, comeca_em: '13:00:00', termina_em: '18:00:00' },
+    ],
+    bloqueios: [{
+      id: 'eeeeeeee-3333-3333-3333-333333333333',
+      comeca_em: '2027-03-09T15:00:00+00:00',
+      termina_em: '2027-03-09T16:00:00+00:00',
+      motivo: 'almoço',
+    }],
+  };
+
+  test('o payload que o CAT publica é aceito como está', async () => {
+    const r = await espelharExpediente(comoOCatPublica);
+
+    assert.equal(r.aplicado, true, 'o retrato do CAT tem de ser aceito sem tradução');
+    assert.equal(r.faixas, 2);
+    assert.equal(r.bloqueios, 1);
+    assert.deepEqual(
+      (await faixas()).map((f) => [f.comeca, f.termina]),
+      [['09:00', '12:00'], ['13:00', '18:00']],
+    );
+  });
+
+  test('o `gerado_em` do corpo manda mais que o atributo da mensagem', async () => {
+    // O atributo diz que é velho; o corpo diz que é novo. O contrato é o
+    // corpo: `pendente_desde` é só o reserva de quem não manda gerado_em.
+    await espelharExpediente(comoOCatPublica);
+
+    const maisNovo = {
+      ...comoOCatPublica,
+      gerado_em: '2027-03-02T12:00:00.000001+00:00',
+      expediente: [{ dia_da_semana: TERCA, comeca_em: '10:00:00', termina_em: '20:00:00' }],
+      bloqueios: [],
+    };
+    const r = await espelharExpediente(maisNovo, { pendenteDesde: '2020-01-01T00:00:00Z' });
+
+    assert.equal(r.aplicado, true);
+    assert.deepEqual((await faixas()).map((f) => [f.comeca, f.termina]), [['10:00', '20:00']]);
+  });
+
+  test('a reentrega do mesmo retrato é descartada, não reaplicada', async () => {
+    await espelharExpediente(comoOCatPublica);
+    const r = await espelharExpediente(comoOCatPublica);
+
+    assert.equal(r.aplicado, false);
+    assert.equal(r.motivo, 'retrato_repetido');
+    assert.equal((await faixas()).length, 2, 'o estado não pode mudar na reentrega');
+  });
+
+  test('retrato VAZIO não faz a versão ser esquecida', async () => {
+    // O buraco que `espelho_versao` fecha. Antes a versão era deduzida de
+    // `max(atualizado_em)` dos espelhos; o barbeiro que fica sem expediente
+    // e sem bloqueio não deixa linha nenhuma, o `max` volta NULL, e aí um
+    // retrato ANTIGO que chegue depois passa como se fosse novo -- o
+    // barbeiro volta a ter expediente que o CAT já tirou.
+    await espelharExpediente(comoOCatPublica);
+
+    const demitido = {
+      ...comoOCatPublica,
+      gerado_em: '2027-03-05T12:00:00.000000+00:00',
+      expediente: [],
+      bloqueios: [],
+    };
+    assert.equal((await espelharExpediente(demitido)).aplicado, true);
+    assert.equal((await faixas()).length, 0, 'o retrato vazio tem de limpar o espelho');
+
+    // agora o retrato antigo chega atrasado
+    const atrasado = await espelharExpediente(comoOCatPublica);
+
+    assert.equal(atrasado.aplicado, false);
+    assert.equal(atrasado.motivo, 'retrato_mais_velho_que_o_espelho');
+    assert.equal(
+      (await faixas()).length, 0,
+      'o retrato velho ressuscitou um expediente que o CAT ja tinha tirado',
+    );
+  });
+
+  test('o tratador da fila aceita o payload do CAT ponta a ponta', async () => {
+    const tratar = tratarExpedienteMudou();
+    const r = await tratar({
+      idEvento: 'f0000000-0000-4000-8000-000000000001',
+      corpo: comoOCatPublica,
+      atributos: { pendente_desde: { StringValue: '2027-03-01T12:00:00.123456Z' } },
+    });
+
+    assert.equal(r.aplicado, true);
+    assert.equal(r.faixas, 2);
   });
 });

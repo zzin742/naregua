@@ -59,7 +59,7 @@ locals {
   # não da aplicação: posto nos dois lados, o Prometheus renomeia o da
   # aplicação para `exported_servico` (ver infra/observabilidade).
   alvos_prometheus = join("\n", [
-    for nome, cfg in local.servicos : <<-ALVO
+    for nome, cfg in local.com_http : <<-ALVO
       - job_name: ${nome}
         metrics_path: /metricas
         dns_sd_configs:

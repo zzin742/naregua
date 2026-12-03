@@ -100,23 +100,28 @@ async function main() {
   for (const barbeiro of BARBEIROS) {
     // Segunda a sábado, 9h às 18h. Domingo fechado — e é bom que seja:
     // mostra na tela que o espelho recusa dia sem expediente.
-    const expediente = [1, 2, 3, 4, 5, 6].map((diaDaSemana) => ({
-      diaDaSemana, comecaEm: '09:00', terminaEm: '18:00',
+    // Os nomes são os do contrato (docs/contratos-eventos-bar-cat.md), em
+    // snake_case, e a hora em `HH:MM:SS` como o CAT publica. Se este
+    // retrato parar de ser aceito, é sinal de que o contrato mudou -- e é
+    // melhor descobrir aqui, antes da demonstração, do que na fila.
+    const expediente = [1, 2, 3, 4, 5, 6].map((dia_da_semana) => ({
+      dia_da_semana, comeca_em: '09:00:00', termina_em: '18:00:00',
     }));
 
     const r = await tratar({
       idEvento: crypto.randomUUID(),
       corpo: {
-        idBarbeiro: barbeiro.id,
+        id_barbeiro: barbeiro.id,
+        id_barbearia: BARBEARIA,
+        gerado_em: new Date().toISOString(),
         expediente,
         bloqueios: [{
           id: crypto.randomUUID(),
-          comecaEm: `${dia}T12:00:00-03:00`,
-          terminaEm: `${dia}T13:00:00-03:00`,
+          comeca_em: `${dia}T12:00:00-03:00`,
+          termina_em: `${dia}T13:00:00-03:00`,
           motivo: 'almoço',
         }],
       },
-      atributos: { pendente_desde: { StringValue: new Date().toISOString() } },
     });
 
     if (!r.aplicado) throw new Error(`espelho recusou o retrato de ${barbeiro.nome}: ${r.motivo}`);
