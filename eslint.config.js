@@ -52,5 +52,14 @@ export default [
       'react/jsx-uses-react': 'error',
     },
   },
+  {
+    // O `vite.config.js` mora em `web/`, mas quem o executa é o Node, não o
+    // navegador: ele lê `process.env` para descobrir em que porta cada
+    // serviço subiu. Com as globais de navegador do bloco acima, `process`
+    // vira `no-undef` e o lint reprova código correto. Este bloco vem depois
+    // de propósito -- na config plana, o último que casa vence.
+    files: ['web/vite.config.js'],
+    languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: globaisNode },
+  },
   { ignores: ['node_modules/**', '**/dist/**', 'coverage/**', '**/.venv/**'] },
 ];
