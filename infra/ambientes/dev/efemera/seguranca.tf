@@ -90,6 +90,63 @@ resource "aws_vpc_security_group_egress_rule" "ecs_para_si_mesmo" {
   ip_protocol                  = "tcp"
 }
 
+# ── Prometheus: a porta 9090 ───────────────────────────────────────────
+#
+# O buraco nº 2. Todas as regras acima vão de 3000 a 3010, que cobre as
+# aplicações e o Grafana. O Prometheus escuta na 9090 e ficava de fora —
+# o ALB respondia 504 na rota `/prometheus` e o alvo aparecia
+# `unhealthy / Target.Timeout`, sem nenhum log do lado do Prometheus,
+# porque o pacote nunca chegava nele.
+#
+# Não é consequência de trocar Cloud Map por ALB: com Cloud Map o
+# Grafana falaria com `prometheus.naregua-dev.local:9090` e bateria na
+# mesma parede. O painel subia, a fonte de dados aparecia configurada, e
+# todo gráfico ficava vazio — a forma de falhar que mais parece que está
+# tudo certo.
+#
+# Portas separadas em vez de alargar a faixa para 3000-9090: assim fica
+# escrito QUEM abre o quê. Uma faixa de seis mil portas esconderia a
+# próxima porta aberta sem querer.
+
+resource "aws_vpc_security_group_egress_rule" "alb_para_prometheus" {
+  security_group_id            = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.ecs.id
+  from_port                    = 9090
+  to_port                      = 9090
+  ip_protocol                  = "tcp"
+  description                  = "ALB para o Prometheus, rota /prometheus"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "prometheus_do_alb" {
+  security_group_id            = aws_security_group.ecs.id
+  referenced_security_group_id = aws_security_group.alb.id
+  from_port                    = 9090
+  to_port                      = 9090
+  ip_protocol                  = "tcp"
+  description                  = "entrada do ALB na porta do Prometheus"
+}
+
+# Grafana -> Prometheus dentro da VPC. Vale nos dois modos: por Cloud Map
+# o endereço é o nome DNS interno, sem ele é o ALB, e nos dois a conexão
+# final chega na 9090 de uma tarefa deste mesmo grupo.
+resource "aws_vpc_security_group_ingress_rule" "prometheus_do_ecs" {
+  security_group_id            = aws_security_group.ecs.id
+  referenced_security_group_id = aws_security_group.ecs.id
+  from_port                    = 9090
+  to_port                      = 9090
+  ip_protocol                  = "tcp"
+  description                  = "Grafana para o Prometheus"
+}
+
+resource "aws_vpc_security_group_egress_rule" "ecs_para_prometheus" {
+  security_group_id            = aws_security_group.ecs.id
+  referenced_security_group_id = aws_security_group.ecs.id
+  from_port                    = 9090
+  to_port                      = 9090
+  ip_protocol                  = "tcp"
+  description                  = "saida para a porta do Prometheus"
+}
+
 resource "aws_vpc_security_group_egress_rule" "ecs_para_rds" {
   security_group_id            = aws_security_group.ecs.id
   referenced_security_group_id = aws_security_group.rds.id
@@ -115,6 +172,30 @@ resource "aws_vpc_security_group_egress_rule" "ecs_https" {
   to_port           = 443
   ip_protocol       = "tcp"
   description       = "ECR, SNS, SQS, S3, logs e BrasilAPI"
+}
+
+# Saída na 80, só no modo sem Cloud Map.
+#
+# Ali o Prometheus raspa `/api/<servico>/metricas` pelo ALB, e o listener
+# do ALB está na 80 (o TLS termina no CloudFront). A saída acima cobre só
+# a 443, então toda raspagem morria com `context deadline exceeded` — o
+# Prometheus de pé, a configuração certa, os sete alvos listados, e todos
+# `down`.
+#
+# O caminho é feio e está dito aqui de propósito: a tarefa vive em
+# subrede privada, então o pacote sai pelo NAT, vai até a internet e
+# volta pelo endereço público do ALB. Com Cloud Map isso não acontece —
+# lá o Prometheus fala direto com o IP privado da tarefa, nas portas
+# 3000-3010 que as regras acima já abrem. É mais uma linha do preço de
+# não poder criar namespace no Learner Lab.
+resource "aws_vpc_security_group_egress_rule" "ecs_para_alb_publico" {
+  count             = var.usar_cloud_map ? 0 : 1
+  security_group_id = aws_security_group.ecs.id
+  cidr_ipv4         = "0.0.0.0/0"
+  from_port         = 80
+  to_port           = 80
+  ip_protocol       = "tcp"
+  description       = "Prometheus raspa os servicos pelo ALB"
 }
 
 # ── Dados ──────────────────────────────────────────────────────────────
