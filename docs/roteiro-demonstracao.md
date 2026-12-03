@@ -91,11 +91,12 @@ Três frases, uma por ideia:
 > "As regras críticas estão **no banco**, como constraint, não só no código. Se
 > a aplicação tiver bug, o banco ainda recusa."
 
-**Diga o que não está pronto, aqui, antes que perguntem:** "Seis dos oito
-serviços estão implementados. Faltam BAR e CAT. O expediente chega ao
-agendamento e funciona; quem ainda não publica o evento é o CAT, e nesse
-intervalo quem entrega o retrato é o semeador da demonstração — **pela mesma
-função que o consumidor da fila chama.** O que está simulado é o transporte."
+**Diga o que não está pronto, aqui, antes que perguntem:** "Os oito serviços
+estão implementados. O que falta no meio é um salto só: SNS e SQS, que
+dependem do LocalStack. Nesse salto o semeador da demonstração faz de
+carteiro — **lê a linha que o serviço gravou na própria outbox** e entrega à
+mesma função que o consumidor da fila chama. O payload não é inventado; é o
+que o publicador produziu. O que está simulado é o transporte."
 
 ---
 
@@ -191,9 +192,10 @@ cd services/agd && npm test
 **Aponte o aviso no alto da tela**, não espere perguntarem:
 
 > "Esse painel ainda não controla papel: qualquer conta autenticada abre. O
-> `agd` confere a sessão, mas não sabe quem é dono de qual barbearia, porque
-> isso nasce do evento `membro_aceito`, do serviço BAR, que não existe ainda.
-> Está escrito na tela em vez de escondido."
+> `agd` confere a sessão, mas não sabe quem é dono de qual barbearia. O BAR já
+> publica `membro_aceito` e o CAT já usa esse espelho para decidir quem edita
+> o catálogo — falta o AGD fazer o mesmo. Está escrito na tela em vez de
+> escondido."
 
 ---
 
@@ -240,7 +242,7 @@ Abra `localhost:3030` e mostre o painel provisionado.
 | E se o serviço cair entre gravar e publicar o evento? | Leandro | Não cai: o evento é gravado na mesma transação, na tabela `outbox`. Um publicador separado lê de lá. É o padrão outbox, na ADR. |
 | A entrega é "ao menos uma vez". Como o cliente não recebe o mesmo aviso duas vezes? | Leandro | `UNIQUE (id_evento)` na tabela de notificação. A segunda gravação falha e o envio não acontece. Mesma estratégia no `pag`, com `id_evento_externo`, e no `ass`, com `id_agendamento`. |
 | Por que notificação por evento e não chamada direta? | Leandro | Se o `agd` chamasse o `not` por HTTP, o provedor de e-mail fora do ar derrubaria o agendamento junto. |
-| O que não está pronto? | Daniel | `bar` e `cat`. Os doze requisitos funcionais que faltam são todos deles. O schema dos oito bancos já existe e está aplicado — falta o código do serviço em cima. |
+| O que não está pronto? | Daniel | Os oito serviços existem e os 33 requisitos funcionais estão cobertos. O que falta é operacional: o transporte SNS/SQS na demonstração local, a tela lendo a vitrine do CAT em vez do arquivo semeado, e o controle de papel no painel da barbearia. |
 | Isso roda na AWS ou só local? | José | Terraform em três camadas, ECS Fargate, RDS, ALB, SNS/SQS, validado no CI. O que fica no ar é o que o Learner Lab permite manter — a sessão expira. |
 | Vocês mudaram de tema no meio? | Daniel | Mudamos: era o Arremate, um leilão de máquinas industriais. Está registrado na ADR-007, inclusive o que foi reaproveitado — o esqueleto de infraestrutura. O domínio, o modelo de dados e a regra crítica foram escritos do zero. |
 

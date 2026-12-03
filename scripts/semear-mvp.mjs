@@ -2,52 +2,47 @@
  * Dados de exemplo para a demonstração do MVP.
  *
  * Uma tela vazia não demonstra nada: quem assiste precisa ver barbearia,
- * barbeiro, serviço e uma agenda com horário livre de verdade. Este
- * script cria isso pelos caminhos reais do sistema — conta pelo AUTH,
- * por HTTP; expediente pela mesma função que o consumidor da fila chama.
+ * barbeiro, serviço e uma agenda com horário livre de verdade.
+ *
+ * Tudo aqui passa pelos serviços de produção, por HTTP: a conta pelo
+ * AUTH, a barbearia pelo BAR, os serviços, os barbeiros, o expediente e
+ * o bloqueio pelo CAT. Nenhum dado é escrito direto em tabela.
  *
  * ## O único atalho, e por que ele é esse
  *
- * O expediente deveria nascer no CAT, virar evento `expediente_mudou` na
- * outbox, passar por SNS e SQS e cair no consumidor do AGD. O CAT ainda
- * não existe (é a frente do Daniel), então o semeador faz o papel dele:
- * monta o mesmo retrato e entrega à `tratarExpedienteMudou()`, que é
- * **exatamente** a função que o consumidor da fila invoca.
+ * Entre os serviços falta UM salto: outbox -> SNS -> SQS -> consumidor.
+ * Ele depende do LocalStack, que nem sempre sobe nesta máquina, e a
+ * demonstração não pode depender disso.
  *
- * O que é simulado é o transporte. A validação do contrato, a regra do
- * retrato fora de ordem e a escrita nos espelhos são o código de
- * produção, sem desvio. Quando o CAT entrar, o semeador sai e nada mais
- * muda.
+ * Então o semeador faz de carteiro: **lê a linha que o serviço gravou na
+ * própria outbox** e entrega à mesma função `tratar` que o consumidor da
+ * fila invoca. O payload não é inventado aqui — é exatamente o que saiu
+ * do publicador. Se o contrato entre os dois lados quebrar, quebra aqui,
+ * antes da apresentação, em vez de quebrar calado na fila.
  *
- * Nenhuma outra coisa é atalho: a conta passa pelo bcrypt e pelo mesmo
- * `POST /contas`, e os agendamentos da demonstração são feitos pela tela,
- * contra a constraint de verdade.
+ * Com o LocalStack de pé e `npm run db:up`, o salto acontece sozinho e o
+ * semeador só espera; é o mesmo caminho, com o transporte real.
  *
  *   node scripts/semear-mvp.mjs
  */
 
 import { writeFileSync } from 'node:fs';
+
 import { tratarExpedienteMudou } from '../services/agd/src/espelhos.js';
-import { pool } from '../services/agd/src/db.js';
+import { pool as poolAgd } from '../services/agd/src/db.js';
+import { tratarMembroAceito } from '../services/cat/src/membros.js';
+import { pool as poolCat } from '../services/cat/src/db.js';
+import { pool as poolBar } from '../services/bar/src/db.js';
 
 const AUTH = process.env.AUTH ?? 'http://localhost:3001';
+const BAR = process.env.BAR ?? 'http://localhost:3002';
+const CAT = process.env.CAT ?? 'http://localhost:3003';
 const SENHA = 'naregua2026';
 
-/**
- * Ids fixos. A barbearia e o serviço vivem em bancos que ainda não
- * existem (BAR e CAT), e o AGD guarda só a referência — não há chave
- * estrangeira entre bancos, por decisão de arquitetura (ADR-003). Fixos
- * para a tela poder ser recarregada sem perder o contexto.
- */
-const BARBEARIA = '11111111-aaaa-4aaa-8aaa-111111111111';
-const BARBEIROS = [
-  { id: 'bbbbbbbb-1111-4111-8111-111111111111', nome: 'Rafa', cadeira: 'Cadeira 1' },
-  { id: 'bbbbbbbb-2222-4222-8222-222222222222', nome: 'Jhow', cadeira: 'Cadeira 2' },
-];
 const SERVICOS = [
-  { id: 'cccccccc-1111-4111-8111-111111111111', nome: 'Corte', duracaoMin: 30, precoCentavos: 4500 },
-  { id: 'cccccccc-2222-4222-8222-222222222222', nome: 'Corte + barba', duracaoMin: 60, precoCentavos: 7000 },
-  { id: 'cccccccc-3333-4333-8333-333333333333', nome: 'Pezinho', duracaoMin: 15, precoCentavos: 2000 },
+  { nome: 'Corte', duracaoMin: 30, precoCentavos: 4500, ordem: 1 },
+  { nome: 'Corte + barba', duracaoMin: 60, precoCentavos: 7000, ordem: 2 },
+  { nome: 'Pezinho', duracaoMin: 15, precoCentavos: 2000, ordem: 3 },
 ];
 
 async function pedir(url, { metodo = 'GET', corpo, token } = {}) {
@@ -66,6 +61,50 @@ async function pedir(url, { metodo = 'GET', corpo, token } = {}) {
   return dados;
 }
 
+/**
+ * Entrega à mão os eventos que a fila entregaria.
+ *
+ * Lê da outbox de quem publicou, chama o `tratar` de quem consome e
+ * marca como publicado — o mesmo que o publicador faria depois do SNS
+ * confirmar. Devolve quantos passaram.
+ */
+async function entregar({ de, tipo, para }) {
+  const { rows } = await de.query(
+    `SELECT id, payload, pendente_desde FROM outbox
+      WHERE tipo_evento = $1 AND publicado_em IS NULL
+      ORDER BY criado_em`,
+    [tipo],
+  );
+
+  for (const evento of rows) {
+    const r = await para({
+      idEvento: evento.id,
+      corpo: evento.payload,
+      atributos: {
+        pendente_desde: { StringValue: evento.pendente_desde.toISOString() },
+      },
+    });
+    if (r && r.aplicado === false) {
+      throw new Error(`o consumidor recusou ${tipo} ${evento.id}: ${r.motivo}`);
+    }
+    await de.query('UPDATE outbox SET publicado_em = now() WHERE id = $1', [evento.id]);
+  }
+
+  return rows.length;
+}
+
+/**
+ * Lê um campo que pode vir em qualquer das duas grafias, e falha se não
+ * vier em nenhuma. Campo ausente que vira `undefined` atravessa o
+ * programa inteiro e só aparece como 400 do outro lado.
+ */
+function exigir(objeto, ...nomes) {
+  for (const nome of nomes) {
+    if (objeto[nome] !== undefined && objeto[nome] !== null) return objeto[nome];
+  }
+  throw new Error(`campo ausente na resposta (${nomes.join(' ou ')}): ${JSON.stringify(objeto)}`);
+}
+
 /** Amanhã, em São Paulo, no formato AAAA-MM-DD. */
 function amanha() {
   const agora = new Date();
@@ -77,82 +116,139 @@ function amanha() {
 async function main() {
   console.log('\n== semeando o MVP ==\n');
 
-  // ── contas ─────────────────────────────────────────────────────────
   const carimbo = Date.now().toString().slice(-6);
-  const contas = {};
+  const dia = amanha();
 
+  // ── contas, pelo AUTH ──────────────────────────────────────────────
+  const contas = {};
   for (const [papel, nome] of [['cliente', 'Cliente da Demo'], ['dono', 'Dono da Barbearia']]) {
     const email = `${papel}-${carimbo}@naregua.local`;
-    await pedir(`${AUTH}/contas`, {
-      metodo: 'POST', corpo: { nome, email, senha: SENHA },
-    });
-    const sessao = await pedir(`${AUTH}/sessoes`, {
-      metodo: 'POST', corpo: { email, senha: SENHA },
-    });
-    contas[papel] = { email, id: sessao.conta.id };
+    await pedir(`${AUTH}/contas`, { metodo: 'POST', corpo: { nome, email, senha: SENHA } });
+    const sessao = await pedir(`${AUTH}/sessoes`, { metodo: 'POST', corpo: { email, senha: SENHA } });
+    contas[papel] = { email, id: sessao.conta.id, token: sessao.token };
     console.log(`  conta ${papel}: ${email} / ${SENHA}`);
   }
 
-  // ── expediente, pelo caminho do evento ─────────────────────────────
-  const tratar = tratarExpedienteMudou();
-  const dia = amanha();
+  // ── barbearia, pelo BAR ────────────────────────────────────────────
+  const barbearia = await pedir(`${BAR}/barbearias`, {
+    metodo: 'POST',
+    token: contas.dono.token,
+    corpo: {
+      nome: 'Barbearia Na Régua — Piracaia',
+      apelidoUrl: `naregua-piracaia-${carimbo}`,
+      endereco: 'Rua do Corte, 100 — Piracaia/SP',
+    },
+  });
+  console.log(`  barbearia: ${barbearia.nome}`);
 
-  for (const barbeiro of BARBEIROS) {
-    // Segunda a sábado, 9h às 18h. Domingo fechado — e é bom que seja:
-    // mostra na tela que o espelho recusa dia sem expediente.
-    // Os nomes são os do contrato (docs/contratos-eventos-bar-cat.md), em
-    // snake_case, e a hora em `HH:MM:SS` como o CAT publica. Se este
-    // retrato parar de ser aceito, é sinal de que o contrato mudou -- e é
-    // melhor descobrir aqui, antes da demonstração, do que na fila.
-    const expediente = [1, 2, 3, 4, 5, 6].map((dia_da_semana) => ({
-      dia_da_semana, comeca_em: '09:00:00', termina_em: '18:00:00',
+  // O dono entra já aceito, e o BAR publica `membro_aceito`. O CAT
+  // precisa desse espelho para deixar alguém mexer no catálogo: sem ele,
+  // o próximo passo leva `sem_permissao`.
+  const membros = await entregar({
+    de: poolBar, tipo: 'membro_aceito', para: tratarMembroAceito,
+  });
+  console.log(`  evento membro_aceito entregue ao CAT (${membros})`);
+
+  // ── catálogo e equipe, pelo CAT ────────────────────────────────────
+  const servicos = [];
+  for (const s of SERVICOS) {
+    servicos.push(await pedir(`${CAT}/servicos`, {
+      metodo: 'POST',
+      token: contas.dono.token,
+      corpo: { idBarbearia: barbearia.id, aPartirDe: false, inclui: [], ...s },
     }));
+  }
+  console.log(`  serviços: ${servicos.map((s) => s.nome).join(', ')}`);
 
-    const r = await tratar({
-      idEvento: crypto.randomUUID(),
+  const barbeiros = [];
+  for (const nome of ['Rafa', 'Jhow']) {
+    barbeiros.push(await pedir(`${CAT}/barbeiros`, {
+      metodo: 'POST',
+      token: contas.dono.token,
+      corpo: { idBarbearia: barbearia.id, nome, fazTodos: true },
+    }));
+  }
+  console.log(`  barbeiros: ${barbeiros.map((b) => b.nome).join(', ')}`);
+
+  // Segunda a sábado, 9h às 18h. Domingo fechado — e é bom que seja:
+  // mostra na tela que o espelho recusa dia sem expediente.
+  for (const barbeiro of barbeiros) {
+    await pedir(`${CAT}/barbeiros/${barbeiro.id}/expediente`, {
+      metodo: 'PUT',
+      token: contas.dono.token,
       corpo: {
-        id_barbeiro: barbeiro.id,
-        id_barbearia: BARBEARIA,
-        gerado_em: new Date().toISOString(),
-        expediente,
-        bloqueios: [{
-          id: crypto.randomUUID(),
-          comeca_em: `${dia}T12:00:00-03:00`,
-          termina_em: `${dia}T13:00:00-03:00`,
-          motivo: 'almoço',
-        }],
+        faixas: [1, 2, 3, 4, 5, 6].map((diaDaSemana) => ({
+          diaDaSemana, comecaEm: '09:00', terminaEm: '18:00',
+        })),
       },
     });
 
-    if (!r.aplicado) throw new Error(`espelho recusou o retrato de ${barbeiro.nome}: ${r.motivo}`);
-    console.log(`  ${barbeiro.nome}: ${r.faixas} faixas de expediente, ${r.bloqueios} bloqueio`);
+    await pedir(`${CAT}/barbeiros/${barbeiro.id}/bloqueios`, {
+      metodo: 'POST',
+      token: contas.dono.token,
+      corpo: {
+        comecaEm: `${dia}T12:00:00-03:00`,
+        terminaEm: `${dia}T13:00:00-03:00`,
+        motivo: 'almoço',
+      },
+    });
   }
+
+  const retratos = await entregar({
+    de: poolCat, tipo: 'expediente_mudou', para: tratarExpedienteMudou(),
+  });
+  console.log(`  evento expediente_mudou entregue ao AGD (${retratos})`);
+
+  // Conferência: o espelho tem de ter ficado com as faixas. É o que
+  // separa "o evento foi entregue" de "o agendamento vai funcionar".
+  const { rows: [espelho] } = await poolAgd.query(
+    'SELECT count(*)::int AS faixas FROM expediente_espelho WHERE id_barbeiro = ANY($1)',
+    [barbeiros.map((b) => b.id)],
+  );
+  if (espelho.faixas === 0) throw new Error('o espelho do AGD ficou vazio: o agendamento vai recusar tudo');
+  console.log(`  espelho do AGD: ${espelho.faixas} faixas`);
 
   // ── catálogo para a tela ───────────────────────────────────────────
   const catalogo = {
     geradoEm: new Date().toISOString(),
     semeado: true,
-    aviso: 'Catálogo semeado: os serviços BAR e CAT ainda não existem. '
-         + 'Quando existirem, a tela passa a ler deles.',
-    barbearia: { id: BARBEARIA, nome: 'Barbearia Na Régua — Piracaia', apelido: 'naregua-piracaia' },
-    barbeiros: BARBEIROS,
-    servicos: SERVICOS,
+    aviso: 'Gerado pelo semeador a partir do BAR e do CAT de verdade. '
+         + 'A tela lê este arquivo enquanto não busca da vitrine do CAT.',
+    barbearia: {
+      id: barbearia.id,
+      nome: barbearia.nome,
+      apelido: barbearia.apelido_url ?? barbearia.apelidoUrl,
+    },
+    barbeiros: barbeiros.map((b) => ({ id: b.id, nome: b.nome })),
+    // O CAT ACEITA camelCase no pedido e DEVOLVE snake_case na resposta,
+    // porque a resposta é a linha do banco. Lendo `s.duracaoMin` saía
+    // `undefined`, virava `NaN` na URL de horários livres e o AGD
+    // respondia 400 -- calado, porque a tela só mostrava "nenhum horário".
+    // `exigir` quebra aqui, no semeador, se o nome mudar de novo.
+    servicos: servicos.map((s) => ({
+      id: s.id,
+      nome: s.nome,
+      duracaoMin: exigir(s, 'duracao_min', 'duracaoMin'),
+      precoCentavos: exigir(s, 'preco_centavos', 'precoCentavos'),
+    })),
     contaDeDemonstracao: { email: contas.cliente.email, senha: SENHA },
     diaSugerido: dia,
   };
 
   const destino = new URL('../web/public/catalogo-semeado.json', import.meta.url).pathname;
   writeFileSync(destino, `${JSON.stringify(catalogo, null, 2)}\n`);
-  console.log(`\n  catálogo em web/public/catalogo-semeado.json`);
+  console.log('\n  catálogo em web/public/catalogo-semeado.json');
   console.log(`  dia sugerido para a demonstração: ${dia}`);
   console.log('\n  Abra http://localhost:5173/agendar.html e entre com a conta cliente.\n');
-
-  await pool.end();
 }
 
-main().catch(async (e) => {
+const fechar = () => Promise.all(
+  [poolAgd, poolCat, poolBar].map((p) => p.end().catch(() => {})),
+);
+
+main().then(fechar).catch(async (e) => {
   console.error(`\nfalhou: ${e.message}`);
-  console.error('o AUTH está no ar? bash scripts/demo.sh\n');
-  await pool.end().catch(() => {});
+  console.error('o AUTH, o BAR e o CAT estão no ar? bash scripts/demo.sh\n');
+  await fechar();
   process.exit(1);
 });

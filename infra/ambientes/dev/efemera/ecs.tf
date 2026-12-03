@@ -57,6 +57,9 @@ resource "aws_ecs_task_definition" "servico" {
       # imagem subir no CI sem AWS. A consequência é que o evento
       # chegava à fila na nuvem e ninguém o tirava de lá.
       local.ambiente_de_fila[each.key],
+      # ARN dos tópicos que ESTE serviço publica. Sem eles o publicador da
+      # outbox não liga, e o evento fica gravado na tabela para sempre.
+      local.ambiente_de_topico[each.key],
     )
 
     secrets = [

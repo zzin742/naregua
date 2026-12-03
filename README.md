@@ -38,18 +38,20 @@ não por convenção de código.
 | Sigla | Serviço | Responsabilidade | Situação |
 |---|---|---|---|
 | `auth` | Identidade | conta, sessão, token | pronto |
-| `bar` | Barbearia | perfil, horário de funcionamento, membros | **a fazer** |
-| `cat` | Catálogo | serviços, barbeiros, expediente, bloqueios | **a fazer** |
+| `bar` | Barbearia | perfil, horário de funcionamento, membros | pronto |
+| `cat` | Catálogo | serviços, barbeiros, expediente, bloqueios | pronto |
 | **`agd`** | **Agendamento** | **marcar, cancelar, remarcar — o núcleo** | pronto |
 | `ass` | Assinatura | planos e ciclo de uso | pronto |
 | `ava` | Avaliação | nota e comentário do atendimento | pronto |
 | `pag` | Pagamento | cobrança da plataforma à barbearia | pronto |
 | `not` | Notificação | avisos por evento, nunca por chamada direta | pronto |
 
-O schema dos oito bancos existe e está aplicado; o que falta em `bar` e `cat`
-é o código do serviço em cima dele. Enquanto o `cat` não existir, o retrato do
-expediente chega ao `agd` pelo semeador da demonstração, pela mesma função que
-o consumidor da fila chama — o que está simulado é o transporte, não a regra.
+Os oito serviços existem. O que ainda não roda na demonstração local é o
+transporte do evento — SNS e SQS, que dependem do LocalStack. Nesse salto o
+semeador faz de carteiro: lê a linha que o serviço gravou na própria outbox e
+entrega à mesma função que o consumidor da fila chama. O payload não é
+inventado; é o que o publicador produziu. O que está simulado é o transporte,
+não a regra.
 
 Os serviços conversam por evento, com **outbox**: o evento é gravado na mesma
 transação da mudança de estado. Sem isso existe o instante em que o dado mudou

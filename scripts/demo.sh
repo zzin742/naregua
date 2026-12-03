@@ -22,6 +22,8 @@ LOGS="$RAIZ/.demo-logs"
 mkdir -p "$LOGS"
 
 AUTH=http://localhost:3001
+BAR=http://localhost:3002
+CAT=http://localhost:3003
 AGD=http://localhost:3004
 WEB=http://localhost:5173
 
@@ -104,12 +106,34 @@ fi
 azul '==> 2/5 migrations'
 node db/migrar.js | tail -1
 
+# Porta ocupada por outra coisa some dentro do log do serviço como
+# EADDRINUSE, e o script só diz "não respondeu" -- cinco minutos perdidos
+# procurando no lugar errado, e ao vivo isso é caro. Confere antes.
+ocupadas=()
+for porta in 3001 3002 3003 3004 5173; do
+  if dono=$(lsof -nP -i "tcp:$porta" -sTCP:LISTEN -F c 2>/dev/null | sed -n 's/^c//p' | head -1); then
+    [[ -n "$dono" ]] && ocupadas+=("$porta ($dono)")
+  fi
+done
+if ((${#ocupadas[@]})); then
+  erro "Porta(s) em uso antes de começar: ${ocupadas[*]}"
+  erro 'Uma demonstração anterior ainda de pé, ou um contêiner de outro'
+  erro 'projeto. Derrube o que está lá e repita:'
+  erro "  lsof -ti tcp:${ocupadas[0]%% *} | xargs kill"
+  exit 1
+fi
+
 azul '==> 3/5 serviços'
-for s in auth agd; do
+# BAR e CAT entram aqui porque o semeador passou a usar os dois: a
+# barbearia nasce no BAR e o catálogo, a equipe e o expediente no CAT.
+# Antes o semeador inventava esses dados; agora eles vêm do serviço.
+for s in auth bar cat agd; do
   npm start --workspace "@naregua/$s" >"$LOGS/$s.log" 2>&1 &
   pids+=($!)
 done
 esperar "$AUTH/saude" auth
+esperar "$BAR/saude" bar
+esperar "$CAT/saude" cat
 esperar "$AGD/saude" agd
 
 azul '==> 4/5 interface'
@@ -120,8 +144,8 @@ esperar "$WEB" web 60
 if [[ "${1:-}" != '--sem-semear' ]]; then
   azul '==> 5/5 semeando'
   # Em Node, e não em curl: o semeador precisa guardar token entre
-  # chamadas, montar o retrato do expediente e escrever o catálogo que
-  # a tela lê.
+  # chamadas, fazer de carteiro entre as outboxes e escrever o catálogo
+  # que a tela lê.
   node scripts/semear-mvp.mjs || erro '    semeadura falhou; os serviços seguem no ar'
 else
   azul '==> 5/5 semeadura pulada'
@@ -131,6 +155,8 @@ echo
 verde "Agendar:    $WEB/agendar.html"
 echo  "Barbearia:  $WEB/?id=<id da barbearia>"
 echo  "AUTH:       $AUTH/saude"
+echo  "BAR:        $BAR/saude"
+echo  "CAT:        $CAT/saude"
 echo  "AGD:        $AGD/saude"
 echo  "Grafana:    http://localhost:3030"
 echo  "Logs:       $LOGS/"

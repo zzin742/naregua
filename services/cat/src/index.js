@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AUDIENCIA_SESSAO, criarConsumidor, criarMetricas, idadeDaPendenciaMaisAntiga,
   tirarPrefixo, verificar, SemConexao,
+  ligarPublicador,
 } from '@naregua/shared';
 import { criarServico, editarServico, vitrine, criarBarbeiro, equipe } from './catalogo.js';
 import { definirExpediente, bloquear, desbloquear } from './expediente.js';
@@ -191,4 +192,8 @@ if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   } else {
     console.warn('cat: URL_FILA_MEMBRO_ACEITO ausente — membro_espelho não será atualizado');
   }
+
+  // Tira da outbox o que foi gravado na transação. Sem isto o padrão
+  // fica pela metade: evento gravado e nunca publicado.
+  ligarPublicador({ servico: 'cat', pool, eventos: ['expediente_mudou'] });
 }

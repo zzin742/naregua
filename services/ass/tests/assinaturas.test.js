@@ -14,7 +14,7 @@
  * em produção.
  */
 
-import { test, before, beforeEach, describe } from 'node:test';
+import { test, before, beforeEach, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { pool } from '../src/db.js';
@@ -37,6 +37,11 @@ const CICLO = { comecaEm: '2027-03-01', terminaEm: '2027-04-01' };
 const DIA_NO_CICLO = '2027-03-10';
 
 before(async () => { await pool.query('SELECT 1'); });
+
+// Fecha o pool no fim. Sem isto o processo fica vivo com as conexões
+// abertas, e `testes/um-por-arquivo.mjs` espera por ele antes do
+// arquivo seguinte -- a suíte parece lenta e intermitente sem motivo.
+after(async () => { await pool.end(); });
 
 beforeEach(async () => {
   await pool.query('TRUNCATE plano, plano_servico, assinatura, uso_assinatura, outbox CASCADE');
