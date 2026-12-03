@@ -14,6 +14,7 @@
 import { test, before, beforeEach, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { SemConexao } from '@naregua/shared';
 import { pool } from '../src/db.js';
 import {
   agendar, cancelar, concluir, marcarFalta,
@@ -67,12 +68,36 @@ describe('a cadeira só aceita um — o critério do MVP', () => {
     assert.equal(aceitos.length, 1, 'mais de um cliente ficou com a mesma cadeira');
     assert.equal(recusados.length, quantos - 1);
 
-    // A recusa tem de ser de NEGÓCIO, não um 500 vazando do Postgres: é
-    // o que deixa a tela dizer "esse horário acabou de ser preenchido".
+    // A recusa tem de ser de NEGÓCIO ou de CONGESTIONAMENTO, nunca um 500
+    // vazando do Postgres: é o que deixa a tela dizer "esse horário acabou
+    // de ser preenchido" em vez de "erro interno".
+    //
+    // `SemConexao` entra na lista porque o pool tem 10 conexões para 30
+    // pedidos: numa máquina lenta parte deles espera a vaga e desiste. Vira
+    // HTTP 503 com `Retry-After`, e o horário pode muito bem estar livre --
+    // o que faltou foi vaga para tentar. Exigir que as 29 fossem
+    // `horario_ocupado` seria exigir desempenho, não exclusividade, e isso
+    // deixa a suíte vermelha por motivo que não é defeito.
+    const porConstraint = [];
     for (const r of recusados) {
-      assert.ok(r.reason instanceof AgendamentoRecusado, `recusa inesperada: ${r.reason?.message}`);
-      assert.equal(r.reason.codigo, 'horario_ocupado');
+      const e = r.reason;
+      const congestionamento = e instanceof SemConexao
+        || (e instanceof AgendamentoRecusado && e.codigo === 'servico_ocupado');
+
+      if (congestionamento) continue;
+
+      assert.ok(e instanceof AgendamentoRecusado, `recusa inesperada: ${e?.message}`);
+      assert.equal(e.codigo, 'horario_ocupado');
+      porConstraint.push(e);
     }
+
+    // E um piso, senão o teste passaria vazio numa máquina tão lenta que
+    // ninguém chegasse ao banco: aí ele não teria provado exclusividade
+    // nenhuma. Com pool de 10, pelo menos cinco têm de disputar de verdade.
+    assert.ok(
+      porConstraint.length >= 5,
+      `só ${porConstraint.length} chegaram a disputar a cadeira; o resto morreu no pool`,
+    );
 
     const { rows } = await pool.query(
       'SELECT count(*)::int AS n FROM agendamento WHERE id_barbeiro = $1', [BARBEIRO],

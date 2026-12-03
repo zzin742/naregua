@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AUDIENCIA_SESSAO, criarMetricas, idadeDaPendenciaMaisAntiga,
   tirarPrefixo, verificar, SemConexao,
+  ligarPublicador,
 } from '@naregua/shared';
 import {
   criarBarbearia, perfilPublico, definirHorarios, adicionarFechamento,
@@ -156,4 +157,8 @@ app.use((erro, _req, res, _next) => {
 if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   const porta = Number(process.env.PORTA ?? 3002);
   app.listen(porta, () => console.log(`bar ouvindo em :${porta}`));
+
+  // Tira da outbox o que foi gravado na transação. Sem isto o padrão
+  // fica pela metade: evento gravado e nunca publicado.
+  ligarPublicador({ servico: 'bar', pool, eventos: ['membro_aceito'] });
 }

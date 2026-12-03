@@ -84,11 +84,18 @@ SITUAÇÃO EM 02/12/2026:
   item 5  cancelar libera, concluir não ....... PRONTO
 
 O item 2 é parcial por um motivo específico, e é importante que seja dito
-assim: o expediente CHEGA ao agendamento e funciona, mas quem deveria
-publicá-lo é o serviço CAT, que ainda não existe. Hoje o retrato do expediente
-é entregue pelo semeador da demonstração, pela MESMA função que o consumidor
-da fila chama. O transporte é simulado; a validação, a regra de ordem e a
-escrita no banco são o código de produção, sem desvio.
+assim: o expediente nasce no CAT de verdade, vira evento `expediente_mudou`
+na outbox e chega ao espelho do AGD. O que falta no meio é UM salto --
+SNS e SQS -- porque ele depende do LocalStack, que nem sempre sobe.
+
+Nesse salto o semeador faz de carteiro: LÊ A LINHA QUE O CAT GRAVOU na
+própria outbox e entrega à mesma função `tratar` que o consumidor da fila
+invoca. O payload não é inventado; é o que o publicador produziu. O que é
+simulado é o transporte -- a validação do contrato, a regra do retrato fora
+de ordem e a escrita nos espelhos são o código de produção, sem desvio.
+
+Com o LocalStack de pé, o publicador da outbox entrega sozinho e o semeador
+não precisa fazer nada: é o mesmo caminho, com o transporte real.
 
 
 --------------------------------------------------------------------------------
@@ -416,12 +423,16 @@ mentiroso: teste que não falha quando a regra some não prova nada.
   services/cat   serviços, barbeiros, expediente, bloqueios
                  -> frente do Daniel; é quem deve PUBLICAR `expediente_mudou`
 
-  Seis dos oito serviços estão implementados. Os dois que faltam são os
-  do Daniel, e são eles que seguram os 12 requisitos funcionais restantes.
+  Os oito serviços estão implementados. O BAR e o CAT entraram pelo pull
+  request #3, e com eles os 12 requisitos funcionais que faltavam.
 
-  Enquanto BAR e CAT não existem, a tela lê barbearia, barbeiros e serviços
-  de `web/public/catalogo-semeado.json`, escrito pelo semeador, E AVISA ISSO
-  NA TELA, visível, em cima. Os horários livres e o agendamento são reais.
+  A tela ainda lê barbearia, barbeiros e serviços de
+  `web/public/catalogo-semeado.json`, E AVISA ISSO NA TELA, visível, em cima.
+  A diferença é que esse arquivo deixou de ser inventado: o semeador cria a
+  barbearia pelo BAR e o catálogo pelo CAT, por HTTP, e escreve no arquivo o
+  que os serviços devolveram. Falta a tela buscar da vitrine do CAT direto,
+  que é tarefa do Leandro. Os horários livres e o agendamento sempre foram
+  reais.
 
   Pendente de integração: o pull request #1 (serviços NOT, AVA, PAG e as
   telas de avaliação e pagamento, do Leandro) está aberto.
