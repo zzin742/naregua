@@ -1,6 +1,7 @@
 import {
   SQSClient, ReceiveMessageCommand, DeleteMessageCommand,
 } from '@aws-sdk/client-sqs';
+import { configuracaoAws } from './aws.js';
 
 /**
  * Consumidor de fila SQS.
@@ -13,11 +14,9 @@ import {
  * A entrega é **ao menos uma vez**. Quem consome precisa deduplicar.
  */
 export function criarConsumidor({ urlFila, tratar, cliente, esperaSegundos = 5 }) {
-  const sqs = cliente ?? new SQSClient({
-    region: process.env.AWS_REGION ?? 'us-east-1',
-    endpoint: process.env.AWS_ENDPOINT ?? 'http://localhost:4566',
-    credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-  });
+  // Sem AWS_ENDPOINT o SDK resolve endpoint e credencial sozinho — no
+  // ECS, pelo papel da tarefa. Ver `configuracaoAws` para o porquê.
+  const sqs = cliente ?? new SQSClient(configuracaoAws());
 
   /** Lê e processa um lote. Devolve quantas foram tratadas. */
   async function consumirLote() {
