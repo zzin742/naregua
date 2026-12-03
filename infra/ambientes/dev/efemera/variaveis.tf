@@ -50,3 +50,27 @@ variable "usar_cloudfront" {
     diferenca registrada na ADR-014.
   TXT
 }
+
+variable "usar_cloud_map" {
+  type        = bool
+  default     = true
+  description = <<-TXT
+    false troca o Cloud Map pelo ALB como caminho até as tarefas.
+
+    Não é preferência: o papel `voclabs` do AWS Academy Learner Lab nega
+    `servicediscovery:CreatePrivateDnsNamespace` e `CreateHttpNamespace`.
+    Conferido em 03/12/2026 na conta 227895737777 — as duas chamadas
+    voltam AccessDeniedException. Com o padrão `true` o apply morre
+    depois de criar 81 dos 103 recursos, e a camada fica pela metade.
+
+    Com false:
+      - o Prometheus raspa `/api/<servico>/metricas` pelo ALB, em vez de
+        resolver o nome de cada tarefa por DNS;
+      - o Grafana acha o Prometheus em `/prometheus` do mesmo ALB.
+
+    A perda é real e precisa ser dita na banca: pelo ALB cada raspagem
+    cai numa tarefa sorteada, então com mais de uma tarefa por serviço a
+    série fica intercalada entre elas. Para o ambiente de demonstração,
+    que roda uma tarefa por serviço, o número é o mesmo.
+  TXT
+}

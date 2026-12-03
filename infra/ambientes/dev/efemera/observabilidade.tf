@@ -26,16 +26,17 @@
 # ── Service discovery ──────────────────────────────────────────────────
 
 resource "aws_service_discovery_private_dns_namespace" "interno" {
-  name = "${local.nome}.local"
-  vpc  = aws_vpc.principal.id
+  count = var.usar_cloud_map ? 1 : 0
+  name  = "${local.nome}.local"
+  vpc   = aws_vpc.principal.id
 }
 
 resource "aws_service_discovery_service" "servico" {
-  for_each = local.servicos
+  for_each = var.usar_cloud_map ? local.servicos : {}
   name     = each.key
 
   dns_config {
-    namespace_id = aws_service_discovery_private_dns_namespace.interno.id
+    namespace_id = aws_service_discovery_private_dns_namespace.interno[0].id
 
     # TTL curto: tarefa Fargate troca de IP a cada implantação, e um TTL
     # longo deixaria o Prometheus raspando endereço morto.
@@ -58,14 +59,29 @@ locals {
   # Um alvo por serviço, pelo nome do Cloud Map. O `servico` vem daqui e
   # não da aplicação: posto nos dois lados, o Prometheus renomeia o da
   # aplicação para `exported_servico` (ver infra/observabilidade).
-  alvos_prometheus = join("\n", [
+  alvos_prometheus = var.usar_cloud_map ? join("\n", [
     for nome, cfg in local.com_http : <<-ALVO
       - job_name: ${nome}
         metrics_path: /metricas
         dns_sd_configs:
-          - names: ['${nome}.${aws_service_discovery_private_dns_namespace.interno.name}']
+          - names: ['${nome}.${aws_service_discovery_private_dns_namespace.interno[0].name}']
             type: A
             port: ${cfg.porta}
+        relabel_configs:
+          - target_label: servico
+            replacement: ${nome}
+    ALVO
+    ]) : join("\n", [
+    # Sem Cloud Map, o caminho até a tarefa é o mesmo que o navegador
+    # usa: o ALB. O prefixo `/api/<servico>` não é removido pela regra do
+    # ALB -- quem remove é o `tirarPrefixo()` dentro do serviço --, então
+    # `/api/auth/metricas` chega ao contêiner como `/metricas`, que é a
+    # rota que `criarMetricas()` publica.
+    for nome, cfg in local.com_http : <<-ALVO
+      - job_name: ${nome}
+        metrics_path: /api/${nome}/metricas
+        static_configs:
+          - targets: ['${aws_lb.principal.dns_name}']
         relabel_configs:
           - target_label: servico
             replacement: ${nome}
@@ -105,8 +121,12 @@ resource "aws_ecs_task_definition" "prometheus" {
     # pelo shell no caminho. Arquivo de configuração com indentação
     # significativa não sobrevive a `printf` direto.
     entryPoint = ["/bin/sh", "-c"]
+    # Atrás do ALB, o Prometheus precisa saber em que prefixo vive: sem
+    # `--web.route-prefix` ele responde 404 em `/prometheus/-/healthy` e
+    # o target group nunca fica saudável; sem `--web.external-url` os
+    # links que ele gera apontam para a raiz e quebram.
     command = [
-      "echo '${base64encode(local.prometheus_yml)}' | base64 -d > /etc/prometheus/prometheus.yml && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.enable-lifecycle"
+      "echo '${base64encode(local.prometheus_yml)}' | base64 -d > /etc/prometheus/prometheus.yml && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.enable-lifecycle${var.usar_cloud_map ? "" : " --web.external-url=http://${aws_lb.principal.dns_name}/prometheus --web.route-prefix=/prometheus"}"
     ]
 
     portMappings = [{ containerPort = 9090, protocol = "tcp" }]
@@ -123,10 +143,11 @@ resource "aws_ecs_task_definition" "prometheus" {
 }
 
 resource "aws_service_discovery_service" "prometheus" {
-  name = "prometheus"
+  count = var.usar_cloud_map ? 1 : 0
+  name  = "prometheus"
 
   dns_config {
-    namespace_id = aws_service_discovery_private_dns_namespace.interno.id
+    namespace_id = aws_service_discovery_private_dns_namespace.interno[0].id
     dns_records {
       ttl  = 10
       type = "A"
@@ -152,8 +173,63 @@ resource "aws_ecs_service" "prometheus" {
     assign_public_ip = false
   }
 
-  service_registries {
-    registry_arn = aws_service_discovery_service.prometheus.arn
+  # Sem Cloud Map não há registro a fazer; quem acha o Prometheus é o
+  # ALB, pela regra `/prometheus*`.
+  dynamic "service_registries" {
+    for_each = var.usar_cloud_map ? [1] : []
+    content {
+      registry_arn = aws_service_discovery_service.prometheus[0].arn
+    }
+  }
+
+  dynamic "load_balancer" {
+    for_each = var.usar_cloud_map ? [] : [1]
+    content {
+      target_group_arn = aws_lb_target_group.prometheus[0].arn
+      container_name   = "prometheus"
+      container_port   = 9090
+    }
+  }
+}
+
+# ── Prometheus atrás do ALB (só sem Cloud Map) ─────────────────────────
+#
+# Com Cloud Map, o Grafana acha o Prometheus pelo nome DNS interno e
+# nada disso existe. Sem ele, o único caminho entre as duas tarefas é o
+# ALB, que já está de pé para os serviços.
+
+resource "aws_lb_target_group" "prometheus" {
+  count       = var.usar_cloud_map ? 0 : 1
+  name        = "${local.nome}-prometheus"
+  port        = 9090
+  protocol    = "HTTP"
+  vpc_id      = aws_vpc.principal.id
+  target_type = "ip"
+
+  health_check {
+    # Caminho do próprio Prometheus, já com o prefixo de rota.
+    path                = "/prometheus/-/healthy"
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = 5
+    interval            = 30
+  }
+}
+
+resource "aws_lb_listener_rule" "prometheus" {
+  count        = var.usar_cloud_map ? 0 : 1
+  listener_arn = aws_lb_listener.https.arn
+
+  # 1 é do Grafana e as regras de serviço começam em 10.
+  priority = 2
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.prometheus[0].arn
+  }
+
+  condition {
+    path_pattern { values = ["/prometheus", "/prometheus/*"] }
   }
 }
 
@@ -168,7 +244,7 @@ locals {
       - name: Prometheus
         type: prometheus
         access: proxy
-        url: http://prometheus.${aws_service_discovery_private_dns_namespace.interno.name}:9090
+        url: ${var.usar_cloud_map ? "http://prometheus.${aws_service_discovery_private_dns_namespace.interno[0].name}:9090" : "http://${aws_lb.principal.dns_name}/prometheus"}
         isDefault: true
         uid: prometheus
   YML
