@@ -139,10 +139,13 @@ jobs:
         # revisão por fora faria o próximo apply desfazer o deploy sem
         # avisar.
         #
-        # As três variáveis vão **todas** em cada apply. `-var` não se
+        # As quatro variáveis vão **todas** em cada apply. `-var` não se
         # herda entre execuções: omitir uma aqui faria o Terraform voltar
         # ao default dela — `usar_cloudfront` voltaria a true e o plano
-        # tentaria criar uma distribuição que esta conta não permite.
+        # tentaria criar uma distribuição que esta conta não permite, e
+        # `usar_cloud_map` voltaria a true e o apply morreria em
+        # `servicediscovery:CreatePrivateDnsNamespace`, que o papel
+        # `voclabs` do AWS Academy nega (conferido em 03/12/2026).
         run: |
           set -euo pipefail
           cd infra/ambientes/dev/efemera
@@ -151,6 +154,7 @@ jobs:
           terraform apply -auto-approve -input=false \
             -var="bucket_state=naregua-tfstate-${{ steps.conta.outputs.id }}" \
             -var="usar_cloudfront=false" \
+            -var="usar_cloud_map=false" \
             -var="imagem_tag=$GITHUB_SHA"
 
       - name: Aplicar as migrations

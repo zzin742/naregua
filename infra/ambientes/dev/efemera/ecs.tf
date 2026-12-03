@@ -127,10 +127,17 @@ resource "aws_ecs_service" "servico" {
   }
 
   # Registra a tarefa no Cloud Map. É por aqui que o Prometheus a
-  # encontra: pelo ALB ele raspava uma tarefa sorteada a cada chamada
+  # encontra: pelo ALB ele raspa uma tarefa sorteada a cada chamada
   # (ver observabilidade.tf).
-  service_registries {
-    registry_arn = aws_service_discovery_service.servico[each.key].arn
+  #
+  # Fica condicional porque o papel `voclabs` do AWS Academy nega criar
+  # namespace de Cloud Map. Lá `usar_cloud_map = false` e a raspagem
+  # volta a ser pelo ALB — com a perda registrada na variável.
+  dynamic "service_registries" {
+    for_each = var.usar_cloud_map ? [1] : []
+    content {
+      registry_arn = aws_service_discovery_service.servico[each.key].arn
+    }
   }
 
   dynamic "load_balancer" {
