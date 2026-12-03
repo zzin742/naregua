@@ -91,7 +91,19 @@ Medido localmente, 12 pedidos simultâneos no mesmo horário:
 
 ## C4 — Deploy em nuvem (AWS)
 
-ALB: `naregua-dev-alb-313864746.us-east-1.elb.amazonaws.com`
+ALB da medição: `naregua-dev-alb-313864746.us-east-1.elb.amazonaws.com`
+
+> **Este endereço não responde mais, e isso é de propósito.** A camada
+> efêmera é derrubada ao fim de cada sessão porque RDS, NAT e ALB
+> consomem o crédito do Learner Lab enquanto estiverem de pé. O ALB
+> recebe um nome novo a cada `apply`, então o endereço acima vale para a
+> medição de 03/12/2026 e não como link permanente. As telas abaixo são
+> o registro do ambiente no ar; para vê-lo ao vivo, um `terraform apply`
+> na camada efêmera mais o Deploy reconstroem tudo em poucos minutos.
+
+![Serviço auth respondendo pelo ALB](evidencias/01-alb-auth-saude.png)
+
+![Serviços ECS e instância RDS](evidencias/05-ecs-servicos-e-rds.png)
 
 ```
 auth  {"servico":"auth","ok":true}   [HTTP 200]
@@ -145,6 +157,23 @@ a nuvem código que ninguém testou.
 A imagem é marcada com o SHA do commit, nunca `latest`: os repositórios
 do ECR são imutáveis, e `latest` recusaria o segundo push.
 
+![CI e Deploy verdes no GitHub Actions](evidencias/06-github-actions-ci-deploy.png)
+
+Na tela acima o Deploy #32 aparece vermelho. Ficou no registro de
+propósito, porque o motivo é o próprio mecanismo funcionando:
+
+```
+Error acquiring the state lock
+ConditionalCheckFailedException: The conditional request failed
+  Path:      naregua-tfstate-227895737777/dev/efemera.tfstate
+  Operation: OperationTypeApply
+```
+
+Um `terraform apply` rodava na máquina local enquanto o Deploy tentava
+aplicar o mesmo state. A tabela de lock no DynamoDB recusou o segundo —
+que é exatamente o que ela existe para fazer. O deploy seguinte, com o
+lock livre, passou.
+
 ## C7 — Cobertura de testes
 
 ```
@@ -162,13 +191,28 @@ relatório publicado como artefato.
 
 ## C8 — Monitoramento com Prometheus e Grafana
 
-Grafana: `http://naregua-dev-alb-313864746.us-east-1.elb.amazonaws.com/grafana`
+Grafana da medição:
+`http://naregua-dev-alb-313864746.us-east-1.elb.amazonaws.com/grafana`
+(mesma ressalva do C4: o endereço some com a camada efêmera).
 
 ```
 /prometheus/-/healthy      200
 alvos do Prometheus        7 de 7 UP
 Grafana -> Prometheus      200, com dado
 ```
+
+![Alvos do Prometheus, 7 de 7 UP](evidencias/02-prometheus-alvos.png)
+
+A fonte de dados do Grafana não é configurada à mão: nasce de um arquivo
+provisionado pela própria task definition, em
+`infra/ambientes/dev/efemera/observabilidade.tf`.
+
+![Fonte de dados Prometheus provisionada no Grafana](evidencias/03-grafana-datasource.png)
+
+A consulta `up` pelo Grafana devolve as sete séries com valor `1` — o
+painel lendo o Prometheus de verdade, e não apenas apontado para ele:
+
+![Consulta up no Grafana, 7 séries](evidencias/04-grafana-explore-up.png)
 
 P95 de latência por serviço, consultado no Prometheus que roda na AWS:
 
@@ -208,6 +252,27 @@ Avaliação do orientador.
 
 ---
 
+## Telas, e por que elas existem
+
+A camada efêmera é derrubada entre sessões, então nenhum endereço da
+nuvem serve como link permanente. As seis telas abaixo foram capturadas
+em 03/12/2026, com o ambiente no ar, e ficam versionadas em
+`docs/evidencias/`:
+
+| Arquivo | O que mostra | Critério |
+|---|---|---|
+| `01-alb-auth-saude.png` | `/api/auth/saude` respondendo pelo ALB | C4 |
+| `02-prometheus-alvos.png` | 7 alvos, todos `1/1 up` | C8 |
+| `03-grafana-datasource.png` | fonte Prometheus provisionada, `default` | C8 |
+| `04-grafana-explore-up.png` | `up` no Grafana, 7 séries com valor `1` | C8 |
+| `05-ecs-servicos-e-rds.png` | 10 serviços ECS `ACTIVE`, RDS `available` | C4 |
+| `06-github-actions-ci-deploy.png` | CI #84 e Deploy #34 verdes na `main` | C6 |
+
+Os números do ECS e do RDS vêm da API da AWS (`aws ecs
+describe-services`, `aws rds describe-db-instances`) e não do console:
+o comando está na própria tela, e pode ser repetido por quem quiser
+conferir.
+
 ## O que não está pronto, dito aqui em vez de descoberto na banca
 
 1. **Controle de papel no painel da barbearia.** O AGD confere a sessão,
@@ -221,8 +286,9 @@ Avaliação do orientador.
    tarefa sorteada; com uma tarefa por serviço o número é o mesmo, com
    mais de uma a série ficaria intercalada.
 
-3. **`tests/http.test.js` ausente** em `ass`, `ava`, `pag` e `not`. Os
-   quatro têm teste de regra de negócio, não de rota.
+3. **`tests/http.test.js` ausente** no `not`. Ele tem teste de regra de
+   negócio, não de rota. O `ass`, o `ava` e o `pag` ganharam o teste de
+   rota no PR #13.
 
 4. **A camada efêmera é derrubada entre sessões**, por decisão de custo:
    RDS, NAT e ALB consomem o crédito do lab enquanto estiverem de pé.

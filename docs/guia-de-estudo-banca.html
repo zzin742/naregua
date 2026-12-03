@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Na Régua — guia de estudo para a banca</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font: 10.5pt/1.5 "Charter", "Georgia", serif; color: #1a1a1a; }
+  h1 { font-size: 20pt; margin: 0 0 4pt; line-height: 1.2; }
+  h2 { font-size: 13pt; margin: 20pt 0 6pt; border-bottom: 1.5pt solid #1a1a1a; padding-bottom: 3pt; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 13pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 7pt; text-align: justify; }
+  code { font: 9pt "SF Mono", "Menlo", monospace; background: #f0f0f0; padding: 0 2pt; border-radius: 2pt; }
+  pre { font: 8.5pt/1.35 "SF Mono", "Menlo", monospace; background: #f6f6f6; border-left: 2.5pt solid #999; padding: 7pt 9pt; overflow-wrap: break-word; white-space: pre-wrap; page-break-inside: avoid; margin: 7pt 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 0.5pt solid #bbb; padding: 3.5pt 5pt; text-align: left; vertical-align: top; }
+  th { background: #ececec; font-weight: bold; }
+  .capa { text-align: left; margin-bottom: 14pt; }
+  .sub { color: #555; font-size: 10pt; margin: 2pt 0 0; }
+  .q { font-weight: bold; margin: 11pt 0 3pt; page-break-after: avoid; }
+  .q::before { content: "P. "; color: #666; }
+  .a { margin: 0 0 7pt; padding-left: 10pt; border-left: 2pt solid #ddd; text-align: justify; }
+  .aviso { background: #fff8e1; border-left: 3pt solid #c79100; padding: 7pt 9pt; margin: 9pt 0; page-break-inside: avoid; }
+  .nova { page-break-before: always; }
+  ul, ol { margin: 0 0 7pt; padding-left: 16pt; }
+  li { margin-bottom: 3pt; }
+  .rodape { margin-top: 16pt; font-size: 9pt; color: #666; border-top: 0.5pt solid #ccc; padding-top: 6pt; }
+</style>
+</head>
+<body>
+
+<div class="capa">
+<h1>Na Régua — guia de estudo para a banca</h1>
+<p class="sub">Projeto Experimental · UniFAAT · 5º semestre ADS · dezembro de 2026</p>
+<p class="sub">José Henrique Teixeira Luiz (3225002) · Daniel de Oliveira Tavares Júnior (6325032) · Leandro Duarte (6325072)</p>
+</div>
+
+<p>Este guia existe por uma razão só: a arguição é individual e o professor
+avisou que <strong>todos do grupo precisam saber tudo</strong>. Não adianta
+cada um dominar a própria frente. A banca pode perguntar sobre a constraint do
+banco para quem fez o frontend, e sobre o pipeline para quem fez o MER.</p>
+
+<p>O material está organizado do mais importante para o mais periférico. Se o
+tempo for curto, as seções 2, 3 e 4 são as que decidem a nota: são a razão
+técnica de o projeto existir. As perguntas da seção 11 são o treino — tente
+responder antes de ler a resposta.</p>
+
+<h2>1. O produto, em dois parágrafos</h2>
+
+<p>O <strong>Na Régua</strong> é um marketplace de barbearias. O cliente acha a
+barbearia, escolhe o serviço e o barbeiro, e marca o horário sozinho, sem
+conversar com ninguém. O público são barbearias de bairro de uma a seis
+cadeiras, começando por Piracaia.</p>
+
+<p>O problema que ele resolve: barbearia de bairro marca horário por WhatsApp.
+Quem atende para no meio do corte para responder, anota em caderno ou de
+cabeça, e três coisas acontecem sempre — dois clientes acabam marcados na mesma
+cadeira no mesmo horário; o cliente não sabe se tem vaga sem perguntar e
+desiste; ninguém sabe quanto entrou no mês nem quem faltou.</p>
+
+<div class="aviso">
+<p><strong>A frase para decorar.</strong> "O núcleo do MVP é uma garantia só:
+com vários clientes pedindo ao mesmo tempo, a mesma cadeira não é marcada duas
+vezes. E essa garantia não está no código da aplicação, está no banco."</p>
+</div>
+
+<h2>2. A regra central, que é a alma do projeto</h2>
+
+<p>Esta é a seção mais importante do guia. Se a banca perguntar uma coisa só,
+será esta.</p>
+
+<pre>CONSTRAINT cadeira_ocupada_uma_vez EXCLUDE USING gist (
+  id_barbeiro WITH =,
+  tsrange((dia + comeca_em), (dia + termina_em), '[)') WITH &amp;&amp;
+) WHERE (status IN ('agendado', 'concluido'))</pre>
+
+<p>Está em <code>db/migrations/agd/002_agendamento.sql</code>. Ela diz:
+<em>para o mesmo barbeiro, dois intervalos de atendimento não podem se
+sobrepor</em>. O Postgres recusa o segundo <code>INSERT</code>, sempre.</p>
+
+<h3>Por que no banco e não no código</h3>
+
+<p>A alternativa óbvia seria o serviço consultar "esse horário está livre?" e,
+se estiver, gravar. Entre ler e gravar existe uma <strong>janela</strong>. Com
+dois clientes tocando "agendar" no mesmo segundo, os dois leem "livre" antes de
+qualquer um gravar, e os dois agendamentos entram. Sob carga essa janela é
+alcançada — não é hipótese, é o que o teste de concorrência mostra. A constraint
+não tem janela: a verificação e a gravação são a mesma operação, dentro do
+Postgres.</p>
+
+<h3>Os três detalhes que a banca costuma cutucar</h3>
+
+<table>
+<tr><th>Detalhe</th><th>Por que é assim</th></tr>
+<tr><td><code>'[)'</code> e não <code>'[]'</code></td><td>O intervalo inclui o
+início e <strong>exclui</strong> o fim. Com <code>'[]'</code> um atendimento
+que termina às 10h30 bloquearia o que começa às 10h30, e a agenda perderia um
+horário a cada corte.</td></tr>
+<tr><td><code>WHERE status IN ('agendado','concluido')</code></td><td>É um
+índice <strong>parcial</strong>. Sem ele, um atendimento cancelado continuaria
+ocupando a cadeira para sempre. Falta (<code>faltou</code>) também libera: a
+cadeira esteve vaga.</td></tr>
+<tr><td><code>btree_gist</code></td><td>Extensão obrigatória. O GiST sozinho
+não sabe comparar <code>uuid</code> com <code>=</code>; a extensão é o que
+permite misturar igualdade e sobreposição na mesma constraint. Está em
+<code>db/migrations/_comum/000</code>.</td></tr>
+</table>
+
+<h3>Como o erro do banco vira resposta de negócio</h3>
+
+<p>O Postgres devolve o código <code>23P01</code>
+(<code>exclusion_violation</code>). O serviço <code>agd</code> traduz isso em
+<strong>HTTP 409</strong> com <code>horario_ocupado</code>, em vez de deixar
+vazar um 500. O cliente vê "esse horário acabou de ser pego", que é verdade.</p>
+
+<h3>O número medido</h3>
+
+<pre>12 pedidos simultâneos, mesmo barbeiro e horário, rodando na AWS:
+  1 aceito, 11 recusados com horario_ocupado, 0 outros erros  |  460 ms</pre>
+
+<h2 class="nova">3. Mapa do sistema: oito serviços</h2>
+
+<p>Cada serviço tem o <strong>seu próprio banco</strong>. São oito bancos no
+mesmo Postgres, com acesso isolado por usuário (<code>REVOKE CONNECT</code> do
+público, um <code>svc_&lt;sigla&gt;</code> por banco).</p>
+
+<table>
+<tr><th>Sigla</th><th>Porta local</th><th>Responsabilidade</th></tr>
+<tr><td><code>auth</code></td><td>3001</td><td>Cadastro, login, token de sessão.</td></tr>
+<tr><td><code>bar</code></td><td>3002</td><td>Barbearia: cadastro, perfil público, horário de funcionamento, convite e papel dos membros.</td></tr>
+<tr><td><code>cat</code></td><td>3003</td><td>Catálogo: serviços, barbeiros, expediente semanal, bloqueios.</td></tr>
+<tr><td><code>agd</code></td><td>3004</td><td>Agendamento: marcar, cancelar, concluir, registrar falta, encaixe, agenda do dia. <strong>Onde a concorrência acontece.</strong></td></tr>
+<tr><td><code>ava</code></td><td>3005</td><td>Avaliação do atendimento: uma por atendimento, só para quem foi atendido.</td></tr>
+<tr><td><code>pag</code></td><td>3006</td><td>Pagamento da barbearia à plataforma, com webhook idempotente.</td></tr>
+<tr><td><code>ass</code></td><td>3007</td><td>Assinatura: plano mensal da barbearia para o cliente.</td></tr>
+<tr><td><code>not</code></td><td>—</td><td>Notificação. <strong>Nunca é chamado por HTTP por outro serviço</strong>: só consome evento.</td></tr>
+</table>
+
+<p>O <code>not</code> não ter rota HTTP chamada por ninguém é intencional e é
+uma resposta pronta: se o <code>agd</code> chamasse o <code>not</code>
+diretamente, o provedor de e-mail fora do ar derrubaria o agendamento junto.</p>
+
+<h3>Uma assimetria que confunde na hora da demonstração</h3>
+
+<p>Os serviços <strong>aceitam</strong> <code>camelCase</code> no corpo do
+pedido (<code>duracaoMin</code>, <code>idBarbeiro</code>) mas
+<strong>devolvem</strong> <code>snake_case</code>, porque a resposta é a linha
+crua do banco (<code>duracao_min</code>, <code>id_barbeiro</code>). Os eventos
+também são <code>snake_case</code>. Saber disso evita gaguejar se alguém abrir
+o JSON na frente da banca.</p>
+
+<h2>4. Comunicação entre serviços: outbox, SNS e SQS</h2>
+
+<p>Serviços não se chamam por HTTP para avisar que algo mudou. Eles publicam
+<strong>evento</strong>. O caminho é:</p>
+
+<pre>serviço  →  tabela outbox (mesma transação)  →  SNS  →  SQS  →  consumidor</pre>
+
+<h3>O padrão outbox, e o problema que ele resolve</h3>
+
+<p>O evento é gravado na tabela <code>outbox</code> <strong>dentro da mesma
+transação</strong> que muda o estado. Ou os dois acontecem, ou nenhum. Se o
+serviço publicasse direto no SNS depois do <code>COMMIT</code>, uma queda entre
+as duas coisas deixaria o sistema com o estado novo e sem o aviso — e ninguém
+descobriria, porque não há erro nenhum.</p>
+
+<h3>Entrega "ao menos uma vez", e por que isso importa</h3>
+
+<p>O SQS pode entregar a mesma mensagem duas vezes. É garantia do serviço, não
+defeito. Por isso <strong>todo consumidor é idempotente</strong>, e a
+idempotência está no banco, não em um <code>if</code>:</p>
+
+<ul>
+<li><code>notificacao</code> tem <code>UNIQUE (id_evento)</code>: a segunda
+gravação falha, e o envio não acontece.</li>
+<li><code>pag</code> usa <code>id_evento_externo</code> para o webhook: cobrança
+repetida não lança o pagamento duas vezes.</li>
+<li><code>ass</code> tem <code>uso_assinatura.id_agendamento UNIQUE</code>.</li>
+</ul>
+
+<h3>Os eventos que existem</h3>
+
+<table>
+<tr><th>Evento</th><th>Quem publica</th><th>Para quê</th></tr>
+<tr><td><code>conta_criada</code></td><td>auth</td><td>Boas-vindas.</td></tr>
+<tr><td><code>membro_aceito</code></td><td>bar</td><td>O <code>cat</code> mantém o espelho de membros.</td></tr>
+<tr><td><code>expediente_mudou</code></td><td>cat</td><td>O <code>agd</code> alimenta o espelho de expediente e bloqueios.</td></tr>
+<tr><td><code>agendamento_criado</code></td><td>agd</td><td>Notificação, e o ciclo do atendimento.</td></tr>
+<tr><td><code>agendamento_cancelado</code></td><td>agd</td><td>Avisa quem precisa saber.</td></tr>
+<tr><td><code>atendimento_concluido</code></td><td>agd</td><td>Libera a avaliação no <code>ava</code>.</td></tr>
+<tr><td><code>assinatura_criada</code> / <code>assinatura_encerrada</code></td><td>ass</td><td>Ciclo do plano mensal.</td></tr>
+</table>
+
+<h3>Espelhos de leitura, em vez de HTTP dentro da transação</h3>
+
+<p>O <code>agd</code> guarda uma <strong>cópia</strong> do expediente
+(<code>expediente_espelho</code>, <code>bloqueio_espelho</code>) alimentada pelo
+evento. Ele não pergunta ao <code>cat</code> na hora de agendar.</p>
+
+<p>Motivo: a consulta acontece <em>dentro</em> da transação do agendamento. Uma
+chamada HTTP ali seguraria a transação pelo tempo da rede, e todo agendamento
+daquele barbeiro ficaria na fila atrás dela. O preço é consistência eventual —
+mudar o expediente leva alguns segundos para valer. A fonte de verdade continua
+sendo o <code>cat</code>.</p>
+
+<p>Medido na AWS: <code>expediente_mudou</code> saiu do <code>cat</code> e
+chegou ao <code>agd</code> em <strong>5 segundos</strong>.</p>
+
+<h2 class="nova">5. Banco de dados: um por serviço</h2>
+
+<p>São oito bancos no mesmo Postgres 16. A separação é imposta por
+<strong>usuário do Postgres</strong>, não por combinação entre as pessoas:
+<code>REVOKE CONNECT</code> do público e um usuário <code>svc_&lt;sigla&gt;</code>
+por banco. Nenhum serviço consegue ler a tabela do outro nem que queira.</p>
+
+<p>A pergunta inevitável é "por que não um banco só, se é o mesmo servidor?".
+Resposta: com um banco só, o contrato entre serviços viraria a tabela. Mudar
+uma coluna quebraria o vizinho sem aviso, e a independência dos serviços seria
+só de fachada.</p>
+
+<h3>Outras regras que também moram no banco</h3>
+
+<ul>
+<li><code>assinatura_viva_unica</code> — índice único <strong>parcial</strong>:
+um cliente tem no máximo uma assinatura viva por barbearia. Parcial porque
+assinatura cancelada pode existir às dezenas no histórico; o que não pode é
+duas valendo ao mesmo tempo. A aplicação sozinha teria corrida entre verificar
+e inserir — o mesmo problema da cadeira.</li>
+<li><code>uso_assinatura.id_agendamento UNIQUE</code> — o mesmo atendimento não
+consome duas vezes do plano.</li>
+<li><code>UNIQUE (id_evento)</code> na notificação — idempotência do consumidor.</li>
+</ul>
+
+<div class="aviso">
+<p><strong>O padrão a enxergar.</strong> Toda vez que existe corrida entre
+"verificar" e "gravar", a regra foi para o banco. Isso é uma decisão de projeto
+consistente, não uma coincidência — e dizer isso na banca mostra que o grupo
+entendeu o próprio trabalho.</p>
+</div>
+
+<h2>6. Infraestrutura: Terraform em três camadas</h2>
+
+<table>
+<tr><th>Camada</th><th>O que guarda</th><th>Por que separada</th></tr>
+<tr><td><code>infra/bootstrap</code></td><td>bucket de state no S3, tabela de lock no DynamoDB</td><td>Precisa existir antes do primeiro <code>init</code>: é o ovo antes da galinha.</td></tr>
+<tr><td><code>infra/ambientes/dev/persistente</code></td><td>ECR, SNS, SQS</td><td>Sobrevive entre sessões. Apagar perderia imagem e fila.</td></tr>
+<tr><td><code>infra/ambientes/dev/efemera</code></td><td>VPC, ALB, ECS, RDS, observabilidade</td><td>É quem gasta crédito. Vive derrubada entre sessões.</td></tr>
+</table>
+
+<p>A separação é por <strong>ciclo de vida</strong>, não por organização de
+pastas. É essa a resposta se perguntarem por que três e não uma.</p>
+
+<p>Serviços da AWS em uso: ECS Fargate (contêineres sem servidor para
+gerenciar), RDS PostgreSQL 16.13 (<code>db.t3.micro</code>), Application Load
+Balancer, ElastiCache, SNS, SQS, ECR, CloudWatch Logs. No último apply:
+<code>Apply complete! Resources: 103 added</code>.</p>
+
+<h3>Como o ALB encaminha</h3>
+
+<p>A convenção é <code>/api/&lt;sigla&gt;</code>. O ALB casa
+<code>/api/auth/*</code> e manda para o grupo de destino do <code>auth</code>
+<strong>sem remover o prefixo</strong> — o contêiner recebe
+<code>/api/auth/saude</code>. Quem remove é o próprio serviço, com
+<code>tirarPrefixo()</code> do <code>packages/shared</code>. O ambiente local
+usa a mesma forma de propósito, para não esconder a diferença até o deploy.</p>
+
+<h3>Duas honestidades sobre a infra</h3>
+
+<p><strong>Cloud Map não é usado.</strong> O papel <code>voclabs</code> do AWS
+Academy nega <code>servicediscovery:CreatePrivateDnsNamespace</code>. A
+descoberta de serviço ficou atrás da variável <code>usar_cloud_map</code>, e no
+lab o Prometheus encontra os serviços pelo ALB. O custo está escrito em
+<code>infra/ambientes/dev/efemera/variaveis.tf</code>: cada raspagem cai numa
+tarefa sorteada; com uma tarefa por serviço o número é o mesmo, com mais de uma
+a série ficaria intercalada.</p>
+
+<p><strong>O Redis está provisionado e não é usado pelo código.</strong> O
+ElastiCache sobe e o <code>REDIS_HOST</code> é injetado na task definition, mas
+nenhum serviço lê essa variável hoje. Se perguntarem, essa é a resposta — e é
+melhor dizer do que ser pego.</p>
+
+<h2 class="nova">7. CI/CD com GitHub Actions</h2>
+
+<p>Dois workflows: <code>.github/workflows/ci.yml</code> e
+<code>deploy.yml</code>.</p>
+
+<p>A <strong>CI</strong> roda lint, testes com banco de verdade, os testes de
+constraint, a cobertura, <code>terraform validate</code> e
+<code>terraform fmt -check</code>, e constrói a imagem dos oito serviços. A
+branch é protegida: CI vermelha não merge (RNF-015).</p>
+
+<p>O <strong>Deploy</strong> tem duas decisões que valem explicar:</p>
+
+<ul>
+<li><strong>Não dispara por <code>push</code>.</strong> Dispara por
+<code>workflow_run</code> depois da CI, e só se ela tiver passado. O que vai
+para a AWS é sempre um commit cujos testes passaram.</li>
+<li><strong>O checkout usa <code>workflow_run.head_sha</code></strong>, e não a
+ponta da branch. Sem isso, um push durante o deploy mandaria para a nuvem
+código que ninguém testou.</li>
+</ul>
+
+<p>A imagem é marcada com o SHA do commit, <strong>nunca <code>latest</code></strong>:
+os repositórios do ECR são imutáveis e <code>latest</code> recusaria o segundo
+push.</p>
+
+<h3>O deploy vermelho que ficou no histórico</h3>
+
+<pre>Error acquiring the state lock
+ConditionalCheckFailedException: The conditional request failed
+  Path: naregua-tfstate-227895737777/dev/efemera.tfstate</pre>
+
+<p>Um <code>terraform apply</code> local disputava o mesmo state com o Deploy.
+A tabela de lock no DynamoDB recusou a segunda escrita — que é exatamente o que
+ela existe para fazer. Ficou no registro de propósito: é prova de que o
+mecanismo funciona.</p>
+
+<h2>8. Observabilidade: Prometheus e Grafana</h2>
+
+<p>Os dois rodam como serviços no ECS, atrás do mesmo ALB:
+<code>/prometheus</code> e <code>/grafana</code>. Cada serviço expõe
+<code>/api/&lt;sigla&gt;/metricas</code>.</p>
+
+<p>A fonte de dados do Grafana <strong>não é configurada à mão</strong>: nasce
+de um arquivo provisionado pela própria task definition, em
+<code>observabilidade.tf</code>. Ambiente novo já sobe ligado.</p>
+
+<p>Medido: <strong>7 de 7 alvos UP</strong>, com P95 de 9 a 10 ms por
+serviço.</p>
+
+<h3>O detalhe do histograma, que é uma boa resposta</h3>
+
+<p>As fronteiras do histograma (<code>packages/shared/src/metricas.js</code>)
+incluem <code>0.4</code> de propósito. O RNF-001 fala em 400 ms, e
+<code>histogram_quantile</code> <strong>interpola dentro do balde</strong>: sem
+um balde exatamente em 0,4, o P95 relatado seria um chute entre 0,3 e 0,5, e
+não mediria o limite que o requisito define.</p>
+
+<h2>9. Os números para ter na ponta da língua</h2>
+
+<table>
+<tr><th>O quê</th><th>Número</th></tr>
+<tr><td>Cobertura de testes</td><td><strong>76,0%</strong> (3507 de 4613 linhas)</td></tr>
+<tr><td>Critério mínimo do professor</td><td>60%</td></tr>
+<tr><td>Concorrência na nuvem</td><td>12 simultâneos → 1 aceito, 11 recusados, 460 ms</td></tr>
+<tr><td>Propagação de evento (cat → agd)</td><td>5 segundos</td></tr>
+<tr><td>Alvos do Prometheus</td><td>7 de 7 UP</td></tr>
+<tr><td>P95 por serviço</td><td>9 a 10 ms</td></tr>
+<tr><td>Recursos Terraform na camada efêmera</td><td>103</td></tr>
+<tr><td>Serviços ECS no ar</td><td>10 (8 serviços + Prometheus + Grafana)</td></tr>
+</table>
+
+<p>Sobre a cobertura, há um detalhe que diferencia: a medida é
+<strong>soma das linhas cobertas ÷ soma das linhas executáveis</strong>, e não
+média das porcentagens dos serviços — média mascararia um serviço sem teste
+nenhum. Os 14 arquivos sem teste <strong>entram no denominador</strong>: o
+número não melhora por ignorar o que não foi testado.</p>
+
+<h2 class="nova">10. O que não está pronto</h2>
+
+<p>Isto está escrito no <code>09-evidencias-criterios.md</code> entregue ao
+professor. Dizer antes é melhor que ser descoberto.</p>
+
+<ol>
+<li><strong>Controle de papel no painel da barbearia.</strong> O
+<code>agd</code> confere a sessão, mas não sabe quem é dono ou membro de qual
+barbearia. O evento <code>membro_aceito</code> existe e o <code>cat</code> já
+mantém o espelho; falta replicá-lo no <code>agd</code>. Até lá, qualquer conta
+autenticada abre o painel — e a própria tela diz isso em voz alta.</li>
+<li><strong>Cloud Map</strong>, bloqueado pelo papel do Learner Lab.</li>
+<li><strong><code>tests/http.test.js</code> ausente no <code>not</code>.</strong>
+Ele tem teste de regra de negócio, não de rota.</li>
+<li><strong>A camada efêmera vive derrubada</strong>, por custo. Subir de novo
+é um <code>terraform apply</code> mais o Deploy.</li>
+</ol>
+
+<h3>E a pergunta sobre o Arremate</h3>
+
+<p>Até outubro de 2026 o grupo desenvolvia o <em>Arremate</em>, um leilão de
+máquinas industriais. O tema mudou para o Na Régua. Isso <strong>não é
+escondido</strong>: está na ADR-007, inclusive o que foi reaproveitado — o
+esqueleto de infraestrutura. O domínio, o modelo de dados e a regra crítica
+foram escritos do zero para o Na Régua. Se perguntarem, responda assim, sem
+rodeio.</p>
+
+<h2>11. Banco de perguntas</h2>
+
+<p>Tente responder em voz alta antes de ler. A resposta curta é a que a banca
+quer; a explicação vem se pedirem.</p>
+
+<h3>Sobre a regra central</h3>
+
+<p class="q">Por que a regra de não marcar duas vezes está no banco?</p>
+<p class="a">Porque entre verificar "está livre" e gravar existe uma janela, e
+sob dois cliques simultâneos ela é alcançada. A constraint não tem janela: a
+verificação e a gravação são a mesma operação.</p>
+
+<p class="q">O que acontece, em termos de banco, quando o segundo cliente tenta?</p>
+<p class="a">O Postgres recusa o <code>INSERT</code> com o código
+<code>23P01</code>, <code>exclusion_violation</code>. O <code>agd</code> traduz
+isso em HTTP 409 com <code>horario_ocupado</code>.</p>
+
+<p class="q">Por que <code>tsrange</code> com <code>'[)'</code>?</p>
+<p class="a">Para o fim do intervalo ser exclusivo. Com <code>'[]'</code>, um
+corte que termina às 10h30 bloquearia o que começa às 10h30, e a agenda
+perderia um horário a cada atendimento.</p>
+
+<p class="q">Para que serve o <code>WHERE</code> na constraint?</p>
+<p class="a">Torna o índice parcial. Só <code>agendado</code> e
+<code>concluido</code> ocupam a cadeira. Cancelado e falta liberam o horário —
+sem o filtro, um cancelamento bloquearia aquele horário para sempre.</p>
+
+<p class="q">Por que precisa da extensão <code>btree_gist</code>?</p>
+<p class="a">Porque o GiST sozinho não compara <code>uuid</code> com
+<code>=</code>. A extensão é o que permite misturar igualdade
+(<code>id_barbeiro WITH =</code>) e sobreposição (<code>&amp;&amp;</code>) na mesma
+constraint.</p>
+
+<p class="q">Como vocês provaram que funciona?</p>
+<p class="a">Com teste automatizado de concorrência, não com conferência
+manual: N pedidos simultâneos para o mesmo barbeiro e horário, exatamente um
+aceito e nenhum confirmado ausente do banco. Na AWS, 12 simultâneos deram 1
+aceito e 11 recusados em 460 ms.</p>
+
+<h3>Sobre a arquitetura</h3>
+
+<p class="q">Por que microsserviços, e não um sistema só?</p>
+<p class="a">Porque as partes têm ritmos diferentes de mudança e de falha. O
+caso concreto: notificação depende de um provedor externo, e num sistema único
+o provedor fora do ar derrubaria o agendamento junto.</p>
+
+<p class="q">Por que um banco por serviço, se é o mesmo Postgres?</p>
+<p class="a">Para que o contrato entre serviços seja a rota ou o evento, nunca a
+tabela. A separação é imposta por usuário do Postgres, com
+<code>REVOKE CONNECT</code> do público, e não por acordo entre nós.</p>
+
+<p class="q">Por que o <code>agd</code> tem uma cópia do expediente?</p>
+<p class="a">Porque a consulta acontece dentro da transação do agendamento. Uma
+chamada HTTP ali seguraria a transação pelo tempo da rede. O preço é
+consistência eventual: a mudança leva alguns segundos para valer, e medimos 5
+segundos na AWS.</p>
+
+<p class="q">E se o evento se perder?</p>
+<p class="a">Ele não se perde no ponto onde se perderia: é gravado na tabela
+<code>outbox</code> na mesma transação que muda o estado. Ou os dois acontecem,
+ou nenhum. O que pode acontecer é chegar duas vezes, e para isso os consumidores
+são idempotentes.</p>
+
+<p class="q">O que é idempotência aqui, na prática?</p>
+<p class="a">Uma restrição única no banco pelo identificador do evento:
+<code>UNIQUE (id_evento)</code> na notificação, <code>id_evento_externo</code>
+no pagamento. A segunda gravação falha e o efeito não se repete.</p>
+
+<p class="q">Por que o serviço de notificação não tem ninguém chamando ele por HTTP?</p>
+<p class="a">De propósito. Notificação nunca pode bloquear um agendamento. Por
+evento, o corte é marcado e a notificação sai quando der.</p>
+
+<h3>Sobre a nuvem e a esteira</h3>
+
+<p class="q">Por que três camadas de Terraform?</p>
+<p class="a">Por ciclo de vida. O bootstrap precisa existir antes do primeiro
+<code>init</code>; o persistente guarda o que não pode ser perdido (ECR, filas);
+o efêmero é o que gasta crédito e vive derrubado.</p>
+
+<p class="q">Por que o deploy não dispara direto no push?</p>
+<p class="a">Porque aí iria para a nuvem código sem teste. Ele dispara por
+<code>workflow_run</code>, depois da CI e só se ela passou, e faz checkout do
+<code>head_sha</code> daquela execução.</p>
+
+<p class="q">Por que a imagem não é <code>latest</code>?</p>
+<p class="a">Os repositórios do ECR são imutáveis: o segundo push de
+<code>latest</code> seria recusado. A marca é o SHA do commit, o que também
+torna possível saber qual código está rodando.</p>
+
+<p class="q">Por que o link da aplicação não está no documento?</p>
+<p class="a">Porque a camada efêmera é derrubada entre sessões por custo — RDS,
+NAT e ALB consomem crédito do Learner Lab — e o ALB recebe endereço novo a cada
+apply. Um link estaria fora do ar na semana seguinte. A prova são as telas e os
+comandos, que podem ser repetidos.</p>
+
+<p class="q">Esse deploy vermelho no histórico, o que foi?</p>
+<p class="a">Disputa de lock do state: um apply local rodando ao mesmo tempo que
+o Deploy. A tabela de lock no DynamoDB recusou a segunda escrita, que é a função
+dela. O deploy seguinte passou.</p>
+
+<h3>Sobre testes e qualidade</h3>
+
+<p class="q">Qual a cobertura e como ela é calculada?</p>
+<p class="a">76,0%, acima dos 60% exigidos. Soma de linhas cobertas sobre soma
+de linhas executáveis de todos os serviços, não média de porcentagens — e os
+arquivos sem teste entram no denominador.</p>
+
+<p class="q">O que a CI impede de acontecer?</p>
+<p class="a">Merge com teste quebrado: a branch é protegida. E deploy de código
+não testado, porque o Deploy só roda depois de uma CI verde.</p>
+
+<h3>Sobre o produto</h3>
+
+<p class="q">O que é um encaixe?</p>
+<p class="a">Cliente que chegou sem marcar e é anotado no balcão, sem conta. Ele
+ocupa a cadeira igual a qualquer outro agendamento — passa pela mesma
+constraint — e por isso pode ser recusado com <code>horario_ocupado</code>
+também.</p>
+
+<p class="q">Por que o caixa do dia só soma os concluídos?</p>
+<p class="a">Agendado ainda não aconteceu e falta não foi paga. Somar os três
+daria um número que a barbearia não tem no bolso.</p>
+
+<h2>12. Divisão do trabalho (para situar, não para se esconder atrás)</h2>
+
+<table>
+<tr><th>Frente</th><th>Quem</th><th>Serviços</th><th>Documentos</th></tr>
+<tr><td>Núcleo e infraestrutura</td><td>José</td><td><code>agd</code>, <code>auth</code>, Terraform, Actions, Prometheus, Grafana</td><td>05, 07, 08</td></tr>
+<tr><td>Dados e catálogo</td><td>Daniel</td><td><code>bar</code>, <code>cat</code></td><td>03, 04</td></tr>
+<tr><td>Eventos e borda</td><td>Leandro</td><td><code>ava</code>, <code>not</code>, <code>pag</code>, frontend</td><td>01, 02, 06</td></tr>
+</table>
+
+<p>A divisão é por <strong>tipo de problema</strong>: concorrência e nuvem;
+modelagem e consulta; comunicação assíncrona e o que o usuário vê. Mas a
+arguição é individual e o professor avisou: cada um responde por qualquer parte.
+Esta tabela serve para saber de onde veio cada coisa, não para dizer "essa parte
+não é minha".</p>
+
+<h2>13. Onde conferir cada coisa</h2>
+
+<table>
+<tr><th>O quê</th><th>Caminho</th></tr>
+<tr><td>A constraint</td><td><code>db/migrations/agd/002_agendamento.sql</code></td></tr>
+<tr><td>Evidências dos critérios</td><td><code>docs/evidencias-criterios.md</code></td></tr>
+<tr><td>Telas da medição</td><td><code>docs/evidencias/</code></td></tr>
+<tr><td>Roteiro da demonstração</td><td><code>docs/roteiro-demonstracao.md</code></td></tr>
+<tr><td>Contratos de evento</td><td><code>docs/contratos-eventos-bar-cat.md</code></td></tr>
+<tr><td>Divisão do trabalho</td><td><code>docs/divisao-do-trabalho.md</code></td></tr>
+<tr><td>Os 8 documentos</td><td><code>docs/entregaveis/</code></td></tr>
+<tr><td>Subir tudo localmente</td><td><code>bash scripts/demo.sh</code></td></tr>
+<tr><td>Repositório</td><td>github.com/zzin742/naregua</td></tr>
+</table>
+
+<div class="aviso">
+<p><strong>Antes da banca, cada um deveria ter feito isto pelo menos uma vez:</strong>
+rodado <code>bash scripts/demo.sh</code>, marcado um horário pela tela, tentado
+marcar o mesmo horário de novo e visto o 409 aparecer. Quem viu acontecer
+explica diferente de quem só leu.</p>
+</div>
+
+<p class="rodape">Na Régua · Projeto Experimental UniFAAT 2027-1 · guia de
+estudo gerado em 03/12/2026 a partir dos documentos do próprio projeto.</p>
+
+</body>
+</html>
