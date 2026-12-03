@@ -110,8 +110,7 @@ sobrescreve quando o `aceito_em` recebido não é mais velho que o gravado.
 | O quê | Onde | Por quê |
 |---|---|---|
 | Consumidor de `expediente_mudou` no `agd` | `services/agd` | sem ele os espelhos nunca são preenchidos (T-009) |
-| Tópico `membro-aceito` e fila `cat-espelhar-membro` (+ DLQ) | `infra/ambientes/dev/persistente/main.tf` e `infra/localstack-init/` | o inventário não tem o evento |
-| `infra/localstack-init/10-mensageria.sh` com os tópicos do Na Régua | `infra/` | o script ainda cria as filas do projeto anterior (leilão, caução) |
+| Tópico `membro-aceito` e fila `cat-espelhar-membro` (+ DLQ) | `infra/ambientes/dev/persistente/main.tf` e `infra/localstack-init/` | o inventário não tem o evento; o script do LocalStack já cria os tópicos do Na Régua, menos este |
 | Publicador da outbox ligado nos serviços | todos os que publicam | nenhum serviço chama `criarPublicador` ainda: os eventos ficam na outbox |
 | `bar` e `cat` na matriz de imagens do CI | `.github/workflows/ci.yml` | hoje só `auth` e `agd` são construídos e provados |
 
