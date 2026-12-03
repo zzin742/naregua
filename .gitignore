@@ -16,3 +16,6 @@ crash.log
 !*.tfvars.example
 .env
 .env.*
+
+# gerado por scripts/semear-mvp.mjs a cada semeadura
+web/public/catalogo-semeado.json
